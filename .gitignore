@@ -1,0 +1,25 @@
+# Gradle & Kotlin caches
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local Android SDK & signing secrets (NUNCA subir a Git)
+local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# Compiled APKs / AABs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+*~
