@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Xml
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.zhanghai.android.libarchive.Archive
@@ -43,60 +44,72 @@ class ComicArchiveExtractor @Inject constructor(
         val safeId = sanitizeId(bookId)
         val comicsCacheRoot = File(context.cacheDir, "comics").apply { mkdirs() }
         val targetDir = File(comicsCacheRoot, safeId).apply { mkdirs() }
+        val completeMarker = File(targetDir, ".complete")
         val existing = targetDir.listFiles()
-            ?.filter { it.isFile && it.length() > 0L }
+            ?.filter { it.isFile && !it.name.startsWith(".") && it.length() > 0L }
             ?.sortedWith(compareBy(NaturalOrderComparator) { it.name })
             .orEmpty()
-        if (existing.isNotEmpty()) {
+        if (completeMarker.exists() && existing.isNotEmpty()) {
             targetDir.setLastModified(System.currentTimeMillis())
             return@withContext existing
         }
 
+        // Si había una caché incompleta o sin marcador .complete, limpiarla antes de re-extraer
+        clearDir(targetDir)
         pruneComicCacheIfNeeded(comicsCacheRoot, excludeDirName = safeId)
 
-        val isZip = isZipArchive(uri)
-        var extracted: List<Pair<String, File>> = emptyList()
+        try {
+            val isZip = isZipArchive(uri)
+            var extracted: List<Pair<String, File>> = emptyList()
 
-        // 1. Para archivos ZIP/CBZ (o CBR que internamente son ZIP), usar extractor ZIP nativo primero
-        if (isZip) {
-            extracted = extractAllViaZipStream(uri, targetDir, Charsets.UTF_8)
+            // 1. Para archivos ZIP/CBZ (o CBR que internamente son ZIP), usar extractor ZIP nativo primero
+            if (isZip) {
+                extracted = extractAllViaZipStream(uri, targetDir, Charsets.UTF_8)
+                if (extracted.isEmpty()) {
+                    clearDir(targetDir)
+                    extracted = extractAllViaZipStream(uri, targetDir, Charsets.ISO_8859_1)
+                }
+                if (extracted.isEmpty()) {
+                    clearDir(targetDir)
+                    extracted = extractAllViaTempZipFile(uri, targetDir)
+                }
+            }
+
+            // 2. Fallback a libarchive por FileDescriptor (RAR4, RAR5, 7z o ZIP especiales)
             if (extracted.isEmpty()) {
                 clearDir(targetDir)
-                extracted = extractAllViaZipStream(uri, targetDir, Charsets.ISO_8859_1)
+                extracted = extractAllViaLibArchiveFd(uri, targetDir)
             }
+
+            // 3. Último recurso: copiar a archivo temporal local (seekable) y abrir con libarchive
             if (extracted.isEmpty()) {
                 clearDir(targetDir)
-                extracted = extractAllViaTempZipFile(uri, targetDir)
+                extracted = extractAllViaTempLibArchive(uri, targetDir)
             }
-        }
 
-        // 2. Fallback a libarchive por FileDescriptor (RAR4, RAR5, 7z o ZIP especiales)
-        if (extracted.isEmpty()) {
-            clearDir(targetDir)
-            extracted = extractAllViaLibArchiveFd(uri, targetDir)
-        }
-
-        // 3. Último recurso: copiar a archivo temporal local (seekable) y abrir con libarchive
-        if (extracted.isEmpty()) {
-            clearDir(targetDir)
-            extracted = extractAllViaTempLibArchive(uri, targetDir)
-        }
-
-        if (extracted.isEmpty()) {
-            return@withContext emptyList()
-        }
-
-        // Renombrar en orden natural para que las cargas futuras desde caché ya estén ordenadas
-        val sorted = extracted.sortedWith(compareBy(NaturalOrderComparator) { it.first })
-        sorted.mapIndexed { idx, (_, file) ->
-            val ext = file.extension.ifBlank { "jpg" }
-            val orderedFile = File(targetDir, "page_%05d.%s".format(idx, ext))
-            if (file.absolutePath != orderedFile.absolutePath) {
-                file.renameTo(orderedFile)
-                orderedFile
-            } else {
-                file
+            if (extracted.isEmpty()) {
+                clearDir(targetDir)
+                return@withContext emptyList()
             }
+
+            // Renombrar en orden natural para que las cargas futuras desde caché ya estén ordenadas
+            val sorted = extracted.sortedWith(compareBy(NaturalOrderComparator) { it.first })
+            val orderedFiles = sorted.mapIndexed { idx, (_, file) ->
+                val ext = file.extension.ifBlank { "jpg" }
+                val orderedFile = File(targetDir, "page_%05d.%s".format(idx, ext))
+                if (file.absolutePath != orderedFile.absolutePath) {
+                    file.renameTo(orderedFile)
+                    orderedFile
+                } else {
+                    file
+                }
+            }
+            // Marcar como completo solo cuando todas las páginas se extrajeron y renombraron
+            runCatching { completeMarker.writeText(orderedFiles.size.toString()) }
+            orderedFiles
+        } catch (e: CancellationException) {
+            clearDir(targetDir)
+            throw e
         }
     }
 
@@ -720,12 +733,12 @@ class ComicArchiveExtractor @Inject constructor(
     }
 
     companion object {
-        private const val MAX_PAGES = 1500
-        private const val MAX_SINGLE_IMAGE_BYTES = 25L * 1024 * 1024   // 25 MB
-        private const val MAX_TOTAL_EXTRACT_BYTES = 500L * 1024 * 1024 // 500 MB
-        private const val MAX_TEMP_ARCHIVE_BYTES = 600L * 1024 * 1024  // 600 MB
-        private const val MAX_XML_BYTES = 1L * 1024 * 1024             // 1 MB
-        private const val MAX_DISK_CACHE_BYTES = 250L * 1024 * 1024    // 250 MB caché LRU
+        private const val MAX_PAGES = 3000
+        private const val MAX_SINGLE_IMAGE_BYTES = 40L * 1024 * 1024         // 40 MB
+        private const val MAX_TOTAL_EXTRACT_BYTES = 2L * 1024 * 1024 * 1024  // 2 GB (ómnibus grandes)
+        private const val MAX_TEMP_ARCHIVE_BYTES = 2L * 1024 * 1024 * 1024   // 2 GB
+        private const val MAX_XML_BYTES = 1L * 1024 * 1024                   // 1 MB
+        private const val MAX_DISK_CACHE_BYTES = 250L * 1024 * 1024          // 250 MB caché LRU
     }
 }
 
