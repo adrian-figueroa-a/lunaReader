@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -80,6 +81,7 @@ fun BookActionsDialog(
     onEditTags: () -> Unit = {},
     onMarkFinished: () -> Unit,
     onMarkUnread: () -> Unit,
+    onRefreshCache: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -94,14 +96,24 @@ fun BookActionsDialog(
                     .fillMaxWidth()
                     .padding(vertical = 12.dp)
             ) {
-                Text(
-                    text = book.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = book.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                    }
+                }
                 HorizontalDivider()
                 val strings = LocalAppStrings.current
                 ActionRow(
@@ -123,6 +135,11 @@ fun BookActionsDialog(
                     icon = Icons.Outlined.RadioButtonUnchecked,
                     label = strings.markAsUnread,
                     onClick = onMarkUnread
+                )
+                ActionRow(
+                    icon = Icons.Outlined.Refresh,
+                    label = "Limpiar caché y recargar",
+                    onClick = onRefreshCache
                 )
                 HorizontalDivider()
                 ActionRow(
@@ -156,14 +173,24 @@ fun CollectionActionsDialog(
                     .fillMaxWidth()
                     .padding(vertical = 12.dp)
             ) {
-                Text(
-                    text = collectionName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = collectionName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                    }
+                }
                 HorizontalDivider()
                 ActionRow(
                     icon = Icons.Outlined.Edit,
@@ -476,24 +503,217 @@ fun EditBookMetadataDialog(
 }
 
 @Composable
-fun HomeOptionsDialog(
+fun HomeLayoutDialog(
     layoutMode: HomeLayoutMode,
+    homeGridColumns: Int,
+    homeCoverSize: ThumbnailSize,
     readingLimit: Int,
+    showRecommendations: Boolean,
+    showRecent: Boolean,
+    showFavorites: Boolean,
+    onLayoutModeChange: (HomeLayoutMode) -> Unit,
+    onHomeGridColumnsChange: (Int) -> Unit,
+    onHomeCoverSizeChange: (ThumbnailSize) -> Unit,
+    onReadingLimitChange: (Int) -> Unit,
+    onShowRecommendationsChange: (Boolean) -> Unit,
+    onShowRecentChange: (Boolean) -> Unit,
+    onShowFavoritesChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val limitOptions = listOf(3 to "3", 6 to "6", 10 to "10", 20 to "20", 0 to "Todos")
+    val columnOptions = listOf(2 to "2 columnas", 3 to "3 columnas", 4 to "4 columnas")
+
+    var layoutMenuExpanded by remember { mutableStateOf(false) }
+    var columnsMenuExpanded by remember { mutableStateOf(false) }
+    var coverSizeMenuExpanded by remember { mutableStateOf(false) }
+    var limitMenuExpanded by remember { mutableStateOf(false) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Diseño de Inicio",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = strings.close
+                        )
+                    }
+                }
+
+                SettingsDropdownSelector(
+                    label = strings.largeScreenView,
+                    selectedText = layoutMode.label,
+                    expanded = layoutMenuExpanded,
+                    onExpandedChange = { layoutMenuExpanded = it }
+                ) {
+                    HomeLayoutMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = { Text(mode.label) },
+                            trailingIcon = {
+                                if (layoutMode == mode) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                onLayoutModeChange(mode)
+                                layoutMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+
+                if (layoutMode == HomeLayoutMode.GRID) {
+                    val currentColLabel = columnOptions.firstOrNull { it.first == homeGridColumns }?.second
+                        ?: "$homeGridColumns columnas"
+                    SettingsDropdownSelector(
+                        label = "Columnas en cuadrícula",
+                        selectedText = currentColLabel,
+                        expanded = columnsMenuExpanded,
+                        onExpandedChange = { columnsMenuExpanded = it }
+                    ) {
+                        columnOptions.forEach { (cols, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                trailingIcon = {
+                                    if (homeGridColumns == cols) {
+                                        Icon(Icons.Outlined.Check, contentDescription = null)
+                                    }
+                                },
+                                onClick = {
+                                    onHomeGridColumnsChange(cols)
+                                    columnsMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                SettingsDropdownSelector(
+                    label = "Tamaño de portadas",
+                    selectedText = homeCoverSize.label,
+                    expanded = coverSizeMenuExpanded,
+                    onExpandedChange = { coverSizeMenuExpanded = it }
+                ) {
+                    ThumbnailSize.entries.forEach { size ->
+                        DropdownMenuItem(
+                            text = { Text(size.label) },
+                            trailingIcon = {
+                                if (homeCoverSize == size) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                onHomeCoverSizeChange(size)
+                                coverSizeMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+
+                val currentLimitLabel = limitOptions.firstOrNull { it.first == readingLimit }?.second ?: readingLimit.toString()
+                SettingsDropdownSelector(
+                    label = strings.readingLimit,
+                    selectedText = currentLimitLabel,
+                    expanded = limitMenuExpanded,
+                    onExpandedChange = { limitMenuExpanded = it }
+                ) {
+                    limitOptions.forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            trailingIcon = {
+                                if (readingLimit == value) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                onReadingLimitChange(value)
+                                limitMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.showRecommended,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = showRecommendations,
+                        onCheckedChange = onShowRecommendationsChange
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.showRecent,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = showRecent,
+                        onCheckedChange = onShowRecentChange
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Favoritos",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = showFavorites,
+                        onCheckedChange = onShowFavoritesChange
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeOptionsDialog(
     appThemeMode: AppThemeMode,
     appColorPalette: AppColorPalette,
     appLanguage: AppLanguage,
-    showRecommendations: Boolean,
-    showRecent: Boolean,
-    showFavorites: Boolean = false,
     eInkMode: Boolean,
-    onLayoutModeChange: (HomeLayoutMode) -> Unit,
-    onReadingLimitChange: (Int) -> Unit,
     onAppThemeModeChange: (AppThemeMode) -> Unit,
     onAppColorPaletteChange: (AppColorPalette) -> Unit,
     onAppLanguageChange: (AppLanguage) -> Unit,
-    onShowRecommendationsChange: (Boolean) -> Unit,
-    onShowRecentChange: (Boolean) -> Unit,
-    onShowFavoritesChange: (Boolean) -> Unit = {},
     onEInkModeChange: (Boolean) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -501,7 +721,6 @@ fun HomeOptionsDialog(
     onDismiss: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val limitOptions = listOf(3 to "3", 6 to "6", 10 to "10", 20 to "20", 0 to "Todos")
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -618,51 +837,6 @@ fun HomeOptionsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = strings.showRecommended,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = showRecommendations,
-                        onCheckedChange = onShowRecommendationsChange
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.showRecent,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = showRecent,
-                        onCheckedChange = onShowRecentChange
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Favoritos",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = showFavorites,
-                        onCheckedChange = onShowFavoritesChange
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Modo tinta electrónica (E-Ink)",
@@ -679,54 +853,6 @@ fun HomeOptionsDialog(
                         checked = eInkMode,
                         onCheckedChange = onEInkModeChange
                     )
-                }
-
-                var layoutMenuExpanded by remember { mutableStateOf(false) }
-                var limitMenuExpanded by remember { mutableStateOf(false) }
-
-                SettingsDropdownSelector(
-                    label = strings.largeScreenView,
-                    selectedText = layoutMode.label,
-                    expanded = layoutMenuExpanded,
-                    onExpandedChange = { layoutMenuExpanded = it }
-                ) {
-                    HomeLayoutMode.entries.forEach { mode ->
-                        DropdownMenuItem(
-                            text = { Text(mode.label) },
-                            trailingIcon = {
-                                if (layoutMode == mode) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null)
-                                }
-                            },
-                            onClick = {
-                                onLayoutModeChange(mode)
-                                layoutMenuExpanded = false
-                            }
-                        )
-                    }
-                }
-
-                val currentLimitLabel = limitOptions.firstOrNull { it.first == readingLimit }?.second ?: readingLimit.toString()
-                SettingsDropdownSelector(
-                    label = strings.readingLimit,
-                    selectedText = currentLimitLabel,
-                    expanded = limitMenuExpanded,
-                    onExpandedChange = { limitMenuExpanded = it }
-                ) {
-                    limitOptions.forEach { (value, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            trailingIcon = {
-                                if (readingLimit == value) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null)
-                                }
-                            },
-                            onClick = {
-                                onReadingLimitChange(value)
-                                limitMenuExpanded = false
-                            }
-                        )
-                    }
                 }
 
                 HorizontalDivider()

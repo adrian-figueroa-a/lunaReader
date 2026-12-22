@@ -39,6 +39,13 @@ enum class LibrarySort(val label: String) {
     PROGRESS("% lectura")
 }
 
+enum class LibraryStatusFilter(val label: String) {
+    ALL("Todos"),
+    READING("Leyendo"),
+    READ("Leídos"),
+    UNREAD("Sin leer")
+}
+
 data class RecommendedItem(
     val book: BookItem,
     val reason: String
@@ -63,6 +70,7 @@ data class FolderNode(
 )
 
 data class LibraryUiState(
+    val readingAll: List<BookItem> = emptyList(),
     val readingBooks: List<BookItem> = emptyList(),
     val readingComics: List<BookItem> = emptyList(),
     val readingManga: List<BookItem> = emptyList(),
@@ -70,7 +78,9 @@ data class LibraryUiState(
     val recentComics: List<BookItem> = emptyList(),
     val recentManga: List<BookItem> = emptyList(),
     val favoriteItems: List<BookItem> = emptyList(),
-    val recommendedItems: List<RecommendedItem> = emptyList(),
+    val recommendedBooks: List<RecommendedItem> = emptyList(),
+    val recommendedComics: List<RecommendedItem> = emptyList(),
+    val recommendedManga: List<RecommendedItem> = emptyList(),
     val libraryItems: List<BookItem> = emptyList(),
     val libraryCollections: List<BookCollection> = emptyList(),
     val rootLibraryItems: List<BookItem> = emptyList(),
@@ -80,11 +90,13 @@ data class LibraryUiState(
     val selectedCategory: ContentCategory = ContentCategory.BOOK,
     val selectedTag: String? = null,
     val availableTags: List<String> = emptyList(),
-    val onlyReading: Boolean = false,
+    val statusFilter: LibraryStatusFilter = LibraryStatusFilter.ALL,
     val searchQuery: String = "",
     val selectedSort: LibrarySort = LibrarySort.RECENT,
     val readingLimit: Int = 10,
     val layoutMode: HomeLayoutMode = HomeLayoutMode.GALLERY,
+    val homeGridColumns: Int = 3,
+    val homeCoverSize: ThumbnailSize = ThumbnailSize.MEDIUM,
     val bibliotecaViewMode: BibliotecaViewMode = BibliotecaViewMode.COLLECTIONS,
     val thumbnailSize: ThumbnailSize = ThumbnailSize.MEDIUM,
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -171,10 +183,16 @@ class LibraryViewModel @Inject constructor(
 
     private val selectedCategory = MutableStateFlow(ContentCategory.BOOK)
     private val selectedTag = MutableStateFlow<String?>(null)
-    private val onlyReading = MutableStateFlow(false)
+    private val statusFilter = MutableStateFlow(LibraryStatusFilter.ALL)
     private val searchQuery = MutableStateFlow("")
     private val currentFolderPath = MutableStateFlow<String?>(null)
-    private val recommendationSeed = MutableStateFlow(0)
+    private val recommendationSeeds = MutableStateFlow(
+        mapOf(
+            ContentCategory.BOOK to 0,
+            ContentCategory.COMIC to 0,
+            ContentCategory.MANGA to 0
+        )
+    )
 
     private val _onlineResults = MutableStateFlow<List<OnlineMetadataCandidate>>(emptyList())
     val onlineResults: StateFlow<List<OnlineMetadataCandidate>> = _onlineResults.asStateFlow()
@@ -185,20 +203,21 @@ class LibraryViewModel @Inject constructor(
     val uiState: StateFlow<LibraryUiState> = combine(
         bookDao.observeAllBooks(),
         selectedCategory,
-        onlyReading,
+        statusFilter,
         searchQuery,
         homePreferencesRepository.settings,
-        recommendationSeed,
+        recommendationSeeds,
         currentFolderPath,
         selectedTag
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val entities = values[0] as List<BookEntity>
         val category = values[1] as ContentCategory
-        val reading = values[2] as Boolean
+        val filter = values[2] as LibraryStatusFilter
         val query = values[3] as String
         val homeSettings = values[4] as HomeSettings
-        val seed = values[5] as Int
+        @Suppress("UNCHECKED_CAST")
+        val seeds = values[5] as Map<ContentCategory, Int>
         val activeFolder = values[6] as String?
         val activeTag = values[7] as String?
         val sort = homeSettings.sortFor(category)
@@ -206,10 +225,23 @@ class LibraryViewModel @Inject constructor(
         val items = deduplicateByTitle(entities.map { it.toDomain() })
         val limit = homeSettings.readingLimit
 
+        val readingAll = run {
+            val list = items
+                .filter { it.lastReadAt != null && it.progressPercent < 0.99f }
+                .sortedWith(
+                    compareByDescending<BookItem> { it.progressPercent }
+                        .thenByDescending { it.lastReadAt ?: 0L }
+                )
+            if (limit > 0) list.take(limit) else list
+        }
+
         fun readingFor(cat: ContentCategory): List<BookItem> {
             val list = items
-                .filter { it.category == cat && it.lastReadAt != null }
-                .sortedByDescending { it.lastReadAt }
+                .filter { it.category == cat && it.lastReadAt != null && it.progressPercent < 0.99f }
+                .sortedWith(
+                    compareByDescending<BookItem> { it.progressPercent }
+                        .thenByDescending { it.lastReadAt ?: 0L }
+                )
             return if (limit > 0) list.take(limit) else list
         }
 
@@ -226,9 +258,15 @@ class LibraryViewModel @Inject constructor(
 
         val q = query.trim().lowercase()
         val filteredLibrary = items.filter { item ->
+            val matchesStatus = when (filter) {
+                LibraryStatusFilter.ALL -> true
+                LibraryStatusFilter.READING -> item.lastReadAt != null && item.progressPercent < 0.99f
+                LibraryStatusFilter.READ -> item.progressPercent >= 0.99f
+                LibraryStatusFilter.UNREAD -> item.lastReadAt == null && item.progressPercent < 0.01f
+            }
             item.category == category &&
                 (activeTag == null || item.tags.any { it.equals(activeTag, ignoreCase = true) }) &&
-                (!reading || item.lastReadAt != null) &&
+                matchesStatus &&
                 (q.isEmpty() ||
                     item.title.lowercase().contains(q) ||
                     (item.author?.lowercase()?.contains(q) == true) ||
@@ -314,6 +352,7 @@ class LibraryViewModel @Inject constructor(
             .sortedByDescending { it.lastReadAt ?: it.addedAt }
 
         LibraryUiState(
+            readingAll = readingAll,
             readingBooks = readingFor(ContentCategory.BOOK),
             readingComics = readingFor(ContentCategory.COMIC),
             readingManga = readingFor(ContentCategory.MANGA),
@@ -321,7 +360,15 @@ class LibraryViewModel @Inject constructor(
             recentComics = recentFor(ContentCategory.COMIC),
             recentManga = recentFor(ContentCategory.MANGA),
             favoriteItems = favoriteItems,
-            recommendedItems = if (homeSettings.showRecommendations) buildRecommendations(items, seed) else emptyList(),
+            recommendedBooks = if (homeSettings.showRecommendations) {
+                buildRecommendations(items, ContentCategory.BOOK, seeds[ContentCategory.BOOK] ?: 0)
+            } else emptyList(),
+            recommendedComics = if (homeSettings.showRecommendations) {
+                buildRecommendations(items, ContentCategory.COMIC, seeds[ContentCategory.COMIC] ?: 0)
+            } else emptyList(),
+            recommendedManga = if (homeSettings.showRecommendations) {
+                buildRecommendations(items, ContentCategory.MANGA, seeds[ContentCategory.MANGA] ?: 0)
+            } else emptyList(),
             libraryItems = sortedLibrary,
             libraryCollections = collections,
             rootLibraryItems = rootLibraryItems,
@@ -331,11 +378,13 @@ class LibraryViewModel @Inject constructor(
             selectedCategory = category,
             selectedTag = activeTag?.takeIf { tag -> availableTags.any { it.equals(tag, ignoreCase = true) } },
             availableTags = availableTags,
-            onlyReading = reading,
+            statusFilter = filter,
             searchQuery = query,
             selectedSort = sort,
             readingLimit = limit,
             layoutMode = homeSettings.layoutMode,
+            homeGridColumns = homeSettings.homeGridColumns,
+            homeCoverSize = homeSettings.homeCoverSize,
             bibliotecaViewMode = homeSettings.viewModeFor(category),
             thumbnailSize = homeSettings.thumbnailSizeFor(category),
             appThemeMode = homeSettings.appThemeMode,
@@ -399,8 +448,8 @@ class LibraryViewModel @Inject constructor(
         currentFolderPath.value = current.substringBeforeLast('/', "").takeIf { it.isNotBlank() }
     }
 
-    fun setOnlyReading(enabled: Boolean) {
-        onlyReading.value = enabled
+    fun setStatusFilter(filter: LibraryStatusFilter) {
+        statusFilter.value = filter
     }
 
     fun setSearchQuery(query: String) {
@@ -413,6 +462,8 @@ class LibraryViewModel @Inject constructor(
 
     fun updateReadingLimit(limit: Int) = viewModelScope.launch { homePreferencesRepository.updateReadingLimit(limit) }
     fun updateLayoutMode(mode: HomeLayoutMode) = viewModelScope.launch { homePreferencesRepository.updateLayoutMode(mode) }
+    fun updateHomeGridColumns(columns: Int) = viewModelScope.launch { homePreferencesRepository.updateHomeGridColumns(columns) }
+    fun updateHomeCoverSize(size: ThumbnailSize) = viewModelScope.launch { homePreferencesRepository.updateHomeCoverSize(size) }
     fun updateBibliotecaViewMode(mode: BibliotecaViewMode) = viewModelScope.launch {
         currentFolderPath.value = null
         homePreferencesRepository.updateBibliotecaViewMode(selectedCategory.value, mode)
@@ -518,6 +569,41 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { bookDao.markUnread(bookId) }
     }
 
+    fun refreshBookCache(bookId: String, onComplete: (String) -> Unit) {
+        viewModelScope.launch {
+            val existing = bookDao.getById(bookId)
+            if (existing == null) {
+                onComplete("No se encontró el archivo")
+                return@launch
+            }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val coversDir = File(context.filesDir, "covers").canonicalPath + File.separator
+                    existing.coverPath?.let { path ->
+                        val f = File(path)
+                        if (f.canonicalPath.startsWith(coversDir)) f.delete()
+                    }
+                    File(context.cacheDir, "comics/$bookId").deleteRecursively()
+                    File(context.cacheDir, "pdf/$bookId").deleteRecursively()
+                    File(context.cacheDir, "cropped").listFiles()
+                        ?.filter { it.name.startsWith("${bookId}_") }
+                        ?.forEach { it.delete() }
+                }
+                bookDao.updateCoverPath(bookId, null)
+                runCatching {
+                    bookImporter.importFromUri(
+                        uri = existing.uri.toUri(),
+                        fileNameHint = existing.title,
+                        formatHint = existing.format,
+                        categoryHint = existing.category,
+                        folderNameHint = existing.folderName
+                    )
+                }
+            }
+            onComplete("Caché reiniciada: ${existing.title}")
+        }
+    }
+
     fun deleteFromLibrary(bookId: String) {
         viewModelScope.launch {
             val existing = bookDao.getById(bookId)
@@ -538,8 +624,9 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun refreshRecommendations() {
-        recommendationSeed.value += 1
+    fun refreshRecommendations(category: ContentCategory) {
+        val current = recommendationSeeds.value
+        recommendationSeeds.value = current + (category to ((current[category] ?: 0) + 1))
     }
 
     private fun deduplicateByTitle(items: List<BookItem>): List<BookItem> {
@@ -561,16 +648,21 @@ class LibraryViewModel @Inject constructor(
             }
     }
 
-    private fun buildRecommendations(items: List<BookItem>, seed: Int): List<RecommendedItem> {
-        val unread = items.filter { it.lastReadAt == null }
+    private fun buildRecommendations(
+        items: List<BookItem>,
+        category: ContentCategory,
+        seed: Int
+    ): List<RecommendedItem> {
+        val categoryItems = items.filter { it.category == category }
+        val unread = categoryItems.filter { it.lastReadAt == null }
         if (unread.isEmpty()) return emptyList()
 
-        val activeAuthors = items
+        val activeAuthors = categoryItems
             .filter { it.lastReadAt != null }
             .mapNotNull { it.author?.trim()?.lowercase()?.ifBlank { null } }
             .toSet()
 
-        val rng = Random(seed + 42)
+        val rng = Random(seed + 42 + category.ordinal * 97)
 
         val sameAuthor = unread
             .filter { book ->

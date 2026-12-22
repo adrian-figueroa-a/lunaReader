@@ -8,13 +8,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,7 +64,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import com.lector.epubcomics.core.ui.components.SmoothSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -82,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -332,6 +338,51 @@ fun ComicPdfReaderScreen(
                         }
                     }
 
+                    val comicScale by animateFloatAsState(
+                        targetValue = if (showBars) 0.74f else 1f,
+                        animationSpec = if (eInkMode) tween(0) else tween(240, easing = FastOutSlowInEasing),
+                        label = "comicMinimizeScale"
+                    )
+                    val comicCorner by animateDpAsState(
+                        targetValue = if (showBars) 18.dp else 0.dp,
+                        animationSpec = if (eInkMode) tween(0) else tween(240, easing = FastOutSlowInEasing),
+                        label = "comicMinimizeCorner"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (showBars) {
+                                    if (eInkMode) Color(0xFFEAEAEA) else Color(0xFF101010)
+                                } else {
+                                    if (eInkMode) Color.White else Color.Black
+                                }
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = comicScale
+                                    scaleY = comicScale
+                                    shape = RoundedCornerShape(comicCorner)
+                                    clip = showBars
+                                    shadowElevation = if (showBars && !eInkMode) 20f else 0f
+                                }
+                                .then(
+                                    if (showBars) {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = if (eInkMode) Color.Black.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.22f),
+                                            shape = RoundedCornerShape(comicCorner)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .background(if (eInkMode) Color.White else Color.Black)
+                        ) {
                     if (state.readingMode == ComicReadingMode.VERTICAL) {
                         LazyColumn(
                             state = listState,
@@ -407,6 +458,19 @@ fun ComicPdfReaderScreen(
                             }
                         }
                     }
+                    if (showBars) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { showBars = false }
+                                )
+                        )
+                    }
+                    }
+                    }
 
                     // Botón rápido "Siguiente número" al llegar a la última página
                     if (currentPage >= state.totalPages - 1 && !state.nextIssueId.isNullOrBlank()) {
@@ -475,82 +539,93 @@ fun ComicPdfReaderScreen(
                         }
                     }
 
-                    // Cápsula flotante inferior (estilo píldora) con barra deslizante y texto de avance
+                    // Barra inferior plana de borde a borde integrada al lector (Opción A)
                     AnimatedVisibility(
                         visible = showBars,
                         enter = if (eInkMode) EnterTransition.None else fadeIn(),
                         exit = if (eInkMode) ExitTransition.None else fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     ) {
+                        val barBg = if (eInkMode) Color.White else Color.Black.copy(alpha = 0.92f)
+                        val barContent = if (eInkMode) Color.Black else Color.White
                         Surface(
-                            shape = RoundedCornerShape(28.dp),
-                            color = if (eInkMode) Color.White else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                            border = if (eInkMode) BorderStroke(1.5.dp, Color.Black) else null,
-                            shadowElevation = if (eInkMode) 0.dp else 8.dp,
+                            color = barBg,
+                            contentColor = barContent,
+                            shadowElevation = 0.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                var sliderValue by remember(currentPage) {
-                                    mutableFloatStateOf((currentPage + 1).toFloat())
-                                }
-                                var isDraggingSlider by remember { mutableStateOf(false) }
-
-                                if (state.totalPages > 1) {
-                                    Slider(
-                                        value = sliderValue,
-                                        onValueChange = {
-                                            isDraggingSlider = true
-                                            sliderValue = it
-                                        },
-                                        onValueChangeFinished = {
-                                            isDraggingSlider = false
-                                            val target = (sliderValue.roundToInt() - 1)
-                                                .coerceIn(0, state.totalPages - 1)
-                                            scope.launch {
-                                                if (state.readingMode == ComicReadingMode.VERTICAL) {
-                                                    listState.scrollToItem(target)
-                                                } else {
-                                                    val spreadTarget = spreads.indexOfFirst { target in it }.coerceAtLeast(0)
-                                                    pagerState.scrollToPage(spreadTarget)
-                                                }
-                                            }
-                                        },
-                                        valueRange = 1f..state.totalPages.toFloat(),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(28.dp)
-                                    )
-                                }
-
-                                val shownPage = if (isDraggingSlider) sliderValue.roundToInt() else (currentPage + 1)
-                                val pct = ((shownPage.toFloat() / state.totalPages.coerceAtLeast(1)) * 100f).roundToInt().coerceIn(0, 100)
-                                val remaining = (state.totalPages - shownPage).coerceAtLeast(0)
-                                val footerText = if (isDraggingSlider) {
-                                    "Pág. $shownPage / ${state.totalPages} · $pct%"
-                                } else {
-                                    when (progressDisplayMode) {
-                                        ProgressDisplayMode.PERCENTAGE -> "$pct% leído"
-                                        ProgressDisplayMode.PAGE_NUMBER -> "Pág. $shownPage / ${state.totalPages}"
-                                        ProgressDisplayMode.REMAINING_PAGES -> "Faltan $remaining págs."
-                                    }
-                                }
-                                Text(
-                                    text = footerText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = barContent.copy(alpha = if (eInkMode) 0.5f else 0.14f)
+                                )
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 2.dp)
-                                )
+                                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    var sliderValue by remember(currentPage) {
+                                        mutableFloatStateOf((currentPage + 1).toFloat())
+                                    }
+                                    var isDraggingSlider by remember { mutableStateOf(false) }
+
+                                    if (state.totalPages > 1) {
+                                        SmoothSlider(
+                                            value = sliderValue,
+                                            onValueChange = {
+                                                isDraggingSlider = true
+                                                sliderValue = it
+                                            },
+                                            onValueChangeFinished = {
+                                                isDraggingSlider = false
+                                                val target = (sliderValue.roundToInt() - 1)
+                                                    .coerceIn(0, state.totalPages - 1)
+                                                scope.launch {
+                                                    if (state.readingMode == ComicReadingMode.VERTICAL) {
+                                                        listState.scrollToItem(target)
+                                                    } else {
+                                                        val spreadTarget = spreads.indexOfFirst { target in it }.coerceAtLeast(0)
+                                                        pagerState.scrollToPage(spreadTarget)
+                                                    }
+                                                }
+                                            },
+                                            valueRange = 1f..state.totalPages.toFloat(),
+                                            activeColor = MaterialTheme.colorScheme.primary,
+                                            inactiveColor = barContent.copy(alpha = 0.22f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(28.dp)
+                                        )
+                                    }
+
+                                    val shownPage = if (isDraggingSlider) sliderValue.roundToInt() else (currentPage + 1)
+                                    val pct = ((shownPage.toFloat() / state.totalPages.coerceAtLeast(1)) * 100f).roundToInt().coerceIn(0, 100)
+                                    val remaining = (state.totalPages - shownPage).coerceAtLeast(0)
+                                    val footerText = if (isDraggingSlider) {
+                                        "Pág. $shownPage / ${state.totalPages} · $pct%"
+                                    } else {
+                                        when (progressDisplayMode) {
+                                            ProgressDisplayMode.PERCENTAGE -> "$pct% leído"
+                                            ProgressDisplayMode.PAGE_NUMBER -> "Pág. $shownPage / ${state.totalPages}"
+                                            ProgressDisplayMode.REMAINING_PAGES -> "Faltan $remaining págs."
+                                        }
+                                    }
+                                    Text(
+                                        text = footerText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = barContent.copy(alpha = 0.85f),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }

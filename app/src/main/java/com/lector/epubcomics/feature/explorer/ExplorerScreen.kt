@@ -208,7 +208,10 @@ fun ExplorerScreen(
                             style = MaterialTheme.typography.labelLarge
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            gapSize = 0.dp
+                        )
                     }
                 }
                 RootFoldersContent(

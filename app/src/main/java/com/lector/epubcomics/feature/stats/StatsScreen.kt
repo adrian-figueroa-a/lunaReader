@@ -3,12 +3,14 @@ package com.lector.epubcomics.feature.stats
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,8 +28,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import com.lector.epubcomics.core.ui.components.SmoothProgressBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -186,8 +188,8 @@ fun StatsScreen(
                             )
                         }
                         val goalRatio = (stats.todayReadingMinutes.toFloat() / stats.dailyGoalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        LinearProgressIndicator(
-                            progress = { goalRatio },
+                        SmoothProgressBar(
+                            progress = goalRatio,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
@@ -208,20 +210,25 @@ fun StatsScreen(
 
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatCard(
                         title = strings.total,
                         value = stats.totalItems.toString(),
                         subtitle = strings.navLibrary,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     StatCard(
                         title = strings.completed,
                         value = stats.completedCount.toString(),
-                        subtitle = "100%",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
             }
@@ -234,13 +241,11 @@ fun StatsScreen(
                     StatCard(
                         title = strings.reading,
                         value = stats.readingCount.toString(),
-                        subtitle = "> 0%",
                         modifier = Modifier.weight(1f)
                     )
                     StatCard(
                         title = strings.unread,
                         value = stats.unreadCount.toString(),
-                        subtitle = "0%",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -264,8 +269,8 @@ fun StatsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        LinearProgressIndicator(
-                            progress = { (stats.avgProgressPercent / 100f).coerceIn(0f, 1f) },
+                        SmoothProgressBar(
+                            progress = stats.avgProgressPercent / 100f,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
@@ -354,7 +359,7 @@ fun StatsScreen(
 private fun StatCard(
     title: String,
     value: String,
-    subtitle: String,
+    subtitle: String? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -376,11 +381,13 @@ private fun StatCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -400,8 +407,8 @@ private fun CategoryStatRow(label: String, count: Int, total: Int) {
                 fontWeight = FontWeight.SemiBold
             )
         }
-        LinearProgressIndicator(
-            progress = { ratio },
+        SmoothProgressBar(
+            progress = ratio,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)

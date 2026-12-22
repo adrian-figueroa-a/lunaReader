@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,8 +67,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import com.lector.epubcomics.core.ui.components.SmoothProgressBar
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -147,13 +149,16 @@ fun LibraryScreen(
     }
 
     var showHomeOptions by remember { mutableStateOf(false) }
+    var showHomeLayoutDialog by remember { mutableStateOf(false) }
     var actionBook by remember { mutableStateOf<BookItem?>(null) }
     var editingBook by remember { mutableStateOf<BookItem?>(null) }
     var taggingBook by remember { mutableStateOf<BookItem?>(null) }
 
     val isSmallScreen = LocalConfiguration.current.screenWidthDp < 600
-    val showAllSections = !isSmallScreen && uiState.showRecent
-    val readingLayoutMode = if (isSmallScreen) HomeLayoutMode.GALLERY else uiState.layoutMode
+    val showRecentSections = uiState.showRecent
+    val allowGridOnPhone = !uiState.showRecent && !uiState.showRecommendations
+    val readingLayoutMode = if (isSmallScreen && !allowGridOnPhone) HomeLayoutMode.GALLERY else uiState.layoutMode
+    val sectionLayoutMode = if (isSmallScreen) HomeLayoutMode.GALLERY else uiState.layoutMode
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -175,6 +180,12 @@ fun LibraryScreen(
                                 contentDescription = strings.navStats
                             )
                         }
+                    }
+                    IconButton(onClick = { showHomeLayoutDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "Diseño de Inicio"
+                        )
                     }
                     IconButton(onClick = { showHomeOptions = true }) {
                         Icon(
@@ -203,44 +214,62 @@ fun LibraryScreen(
                     .padding(innerPadding)
             )
         } else {
+            val showReadingSection = uiState.readingAll.isNotEmpty()
+            val showBooksSection = showRecentSections && uiState.recentBooks.isNotEmpty()
+            val showComicsSection = showRecentSections && uiState.recentComics.isNotEmpty()
+            val showMangaSection = showRecentSections && uiState.recentManga.isNotEmpty()
+            val showFavoritesSection = uiState.showFavorites && uiState.favoriteItems.isNotEmpty()
+            val showRecBooks = uiState.showRecommendations && uiState.recommendedBooks.isNotEmpty()
+            val showRecComics = uiState.showRecommendations && uiState.recommendedComics.isNotEmpty()
+            val showRecManga = uiState.showRecommendations && uiState.recommendedManga.isNotEmpty()
+            val onlyReadingVisible = showReadingSection &&
+                !showBooksSection && !showComicsSection && !showMangaSection &&
+                !showFavoritesSection && !showRecBooks && !showRecComics && !showRecManga
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(bottom = 108.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                val showBooksSection = uiState.readingBooks.isNotEmpty() ||
-                    (showAllSections && uiState.recentBooks.isNotEmpty())
-                val showComicsSection = uiState.readingComics.isNotEmpty() ||
-                    (showAllSections && uiState.recentComics.isNotEmpty())
-                val showMangaSection = uiState.readingManga.isNotEmpty() ||
-                    (showAllSections && uiState.recentManga.isNotEmpty())
-
-                // ---- Sección LIBROS ----
-                if (showBooksSection) {
-                    item(key = "header_books") { HomeTypeHeader(strings.books) }
+                contentPadding = PaddingValues(
+                    top = if (onlyReadingVisible) 16.dp else 0.dp,
+                    bottom = 108.dp
+                ),
+                verticalArrangement = if (onlyReadingVisible) {
+                    Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
+                } else {
+                    Arrangement.spacedBy(20.dp)
                 }
-                if (uiState.readingBooks.isNotEmpty()) {
-                    item(key = "reading_books") {
+            ) {
+                // ---- Sección LEYENDO unificada (Libros + Cómics + Manga, mismo tamaño, mayor % primero) ----
+                if (showReadingSection) {
+                    item(key = "reading_all") {
                         BookSection(
                             title = strings.reading,
-                            items = uiState.readingBooks,
+                            items = uiState.readingAll,
                             layoutMode = readingLayoutMode,
-                            columns = uiState.thumbnailSize.columns,
+                            columns = uiState.homeGridColumns,
+                            coverSize = uiState.homeCoverSize,
                             showProgress = true,
+                            highlightHighestProgress = false,
+                            isSpotlightOnly = onlyReadingVisible,
                             onBookClick = onOpenBook,
                             onBookLongClick = { actionBook = it }
                         )
                     }
                 }
-                if (showAllSections && uiState.recentBooks.isNotEmpty()) {
+
+                // ---- Sección LIBROS ----
+                if (showBooksSection) {
+                    if (showReadingSection) {
+                        item(key = "div_books") { SubtleSectionDivider() }
+                    }
                     item(key = "recent_books") {
                         BookSection(
-                            title = strings.recentlyAdded,
+                            title = strings.books,
                             items = uiState.recentBooks,
-                            layoutMode = uiState.layoutMode,
-                            columns = uiState.thumbnailSize.columns,
+                            layoutMode = sectionLayoutMode,
+                            columns = uiState.homeGridColumns,
+                            coverSize = uiState.homeCoverSize,
                             showProgress = false,
                             onBookClick = onOpenBook,
                             onBookLongClick = { actionBook = it }
@@ -250,31 +279,16 @@ fun LibraryScreen(
 
                 // ---- Sección CÓMICS ----
                 if (showComicsSection) {
-                    if (showBooksSection) {
+                    if (showReadingSection || showBooksSection) {
                         item(key = "div_comics") { SubtleSectionDivider() }
                     }
-                    item(key = "header_comics") { HomeTypeHeader(strings.comics) }
-                }
-                if (uiState.readingComics.isNotEmpty()) {
-                    item(key = "reading_comics") {
-                        BookSection(
-                            title = strings.reading,
-                            items = uiState.readingComics,
-                            layoutMode = readingLayoutMode,
-                            columns = uiState.thumbnailSize.columns,
-                            showProgress = true,
-                            onBookClick = onOpenBook,
-                            onBookLongClick = { actionBook = it }
-                        )
-                    }
-                }
-                if (showAllSections && uiState.recentComics.isNotEmpty()) {
                     item(key = "recent_comics") {
                         BookSection(
-                            title = strings.recentlyAdded,
+                            title = strings.comics,
                             items = uiState.recentComics,
-                            layoutMode = uiState.layoutMode,
-                            columns = uiState.thumbnailSize.columns,
+                            layoutMode = sectionLayoutMode,
+                            columns = uiState.homeGridColumns,
+                            coverSize = uiState.homeCoverSize,
                             showProgress = false,
                             onBookClick = onOpenBook,
                             onBookLongClick = { actionBook = it }
@@ -284,31 +298,16 @@ fun LibraryScreen(
 
                 // ---- Sección MANGA ----
                 if (showMangaSection) {
-                    if (showBooksSection || showComicsSection) {
+                    if (showReadingSection || showBooksSection || showComicsSection) {
                         item(key = "div_manga") { SubtleSectionDivider() }
                     }
-                    item(key = "header_manga") { HomeTypeHeader(strings.manga) }
-                }
-                if (uiState.readingManga.isNotEmpty()) {
-                    item(key = "reading_manga") {
-                        BookSection(
-                            title = strings.reading,
-                            items = uiState.readingManga,
-                            layoutMode = readingLayoutMode,
-                            columns = uiState.thumbnailSize.columns,
-                            showProgress = true,
-                            onBookClick = onOpenBook,
-                            onBookLongClick = { actionBook = it }
-                        )
-                    }
-                }
-                if (showAllSections && uiState.recentManga.isNotEmpty()) {
                     item(key = "recent_manga") {
                         BookSection(
-                            title = strings.recentlyAdded,
+                            title = strings.manga,
                             items = uiState.recentManga,
-                            layoutMode = uiState.layoutMode,
-                            columns = uiState.thumbnailSize.columns,
+                            layoutMode = sectionLayoutMode,
+                            columns = uiState.homeGridColumns,
+                            coverSize = uiState.homeCoverSize,
                             showProgress = false,
                             onBookClick = onOpenBook,
                             onBookLongClick = { actionBook = it }
@@ -317,17 +316,17 @@ fun LibraryScreen(
                 }
 
                 // ---- Sección FAVORITOS ----
-                val showFavoritesSection = uiState.showFavorites && uiState.favoriteItems.isNotEmpty()
                 if (showFavoritesSection) {
-                    if (showBooksSection || showComicsSection || showMangaSection) {
+                    if (showReadingSection || showBooksSection || showComicsSection || showMangaSection) {
                         item(key = "div_favorites") { SubtleSectionDivider() }
                     }
                     item(key = "favorites_section") {
                         BookSection(
                             title = "Favoritos",
                             items = uiState.favoriteItems,
-                            layoutMode = readingLayoutMode,
-                            columns = uiState.thumbnailSize.columns,
+                            layoutMode = sectionLayoutMode,
+                            columns = uiState.homeGridColumns,
+                            coverSize = uiState.homeCoverSize,
                             showProgress = true,
                             onBookClick = onOpenBook,
                             onBookLongClick = { actionBook = it }
@@ -335,25 +334,58 @@ fun LibraryScreen(
                     }
                 }
 
-                // ---- Sección RECOMENDADOS ----
-                if (uiState.showRecommendations && uiState.recommendedItems.isNotEmpty()) {
-                    if (showBooksSection || showComicsSection || showMangaSection || showFavoritesSection) {
-                        item(key = "div_recommended") { SubtleSectionDivider() }
+                // ---- Secciones RECOMENDADOS por categoría (solo carrusel, sin tarjeta destacada) ----
+                var hasPreviousContent = showReadingSection || showBooksSection || showComicsSection || showMangaSection || showFavoritesSection
+
+                if (showRecBooks) {
+                    if (hasPreviousContent) {
+                        item(key = "div_rec_books") { SubtleSectionDivider() }
                     }
-                    item(key = "recommended_section") {
+                    item(key = "recommended_books") {
                         RecommendedSection(
-                            items = uiState.recommendedItems,
-                            onRefresh = viewModel::refreshRecommendations,
+                            title = "Recomendados · ${strings.books}",
+                            items = uiState.recommendedBooks,
+                            onRefresh = { viewModel.refreshRecommendations(ContentCategory.BOOK) },
                             onBookClick = onOpenBook,
                             onBookLongClick = { actionBook = it }
                         )
                     }
+                    hasPreviousContent = true
                 }
 
-                if (!showBooksSection && !showComicsSection && !showMangaSection &&
-                    !showFavoritesSection &&
-                    (!uiState.showRecommendations || uiState.recommendedItems.isEmpty())
-                ) {
+                if (showRecComics) {
+                    if (hasPreviousContent) {
+                        item(key = "div_rec_comics") { SubtleSectionDivider() }
+                    }
+                    item(key = "recommended_comics") {
+                        RecommendedSection(
+                            title = "Recomendados · ${strings.comics}",
+                            items = uiState.recommendedComics,
+                            onRefresh = { viewModel.refreshRecommendations(ContentCategory.COMIC) },
+                            onBookClick = onOpenBook,
+                            onBookLongClick = { actionBook = it }
+                        )
+                    }
+                    hasPreviousContent = true
+                }
+
+                if (showRecManga) {
+                    if (hasPreviousContent) {
+                        item(key = "div_rec_manga") { SubtleSectionDivider() }
+                    }
+                    item(key = "recommended_manga") {
+                        RecommendedSection(
+                            title = "Recomendados · ${strings.manga}",
+                            items = uiState.recommendedManga,
+                            onRefresh = { viewModel.refreshRecommendations(ContentCategory.MANGA) },
+                            onBookClick = onOpenBook,
+                            onBookLongClick = { actionBook = it }
+                        )
+                    }
+                    hasPreviousContent = true
+                }
+
+                if (!hasPreviousContent) {
                     item(key = "home_empty_hint") {
                         Text(
                             text = "Aún no estás leyendo nada. Abre un libro, cómic o manga desde Biblioteca.",
@@ -370,25 +402,35 @@ fun LibraryScreen(
         }
     }
 
-    if (showHomeOptions) {
-        HomeOptionsDialog(
+    if (showHomeLayoutDialog) {
+        HomeLayoutDialog(
             layoutMode = uiState.layoutMode,
+            homeGridColumns = uiState.homeGridColumns,
+            homeCoverSize = uiState.homeCoverSize,
             readingLimit = uiState.readingLimit,
-            appThemeMode = uiState.appThemeMode,
-            appColorPalette = uiState.appColorPalette,
-            appLanguage = uiState.appLanguage,
             showRecommendations = uiState.showRecommendations,
             showRecent = uiState.showRecent,
             showFavorites = uiState.showFavorites,
-            eInkMode = uiState.eInkMode,
             onLayoutModeChange = viewModel::updateLayoutMode,
+            onHomeGridColumnsChange = viewModel::updateHomeGridColumns,
+            onHomeCoverSizeChange = viewModel::updateHomeCoverSize,
             onReadingLimitChange = viewModel::updateReadingLimit,
-            onAppThemeModeChange = viewModel::updateAppThemeMode,
-            onAppColorPaletteChange = viewModel::updateAppColorPalette,
-            onAppLanguageChange = viewModel::updateAppLanguage,
             onShowRecommendationsChange = viewModel::updateShowRecommendations,
             onShowRecentChange = viewModel::updateShowRecent,
             onShowFavoritesChange = viewModel::updateShowFavorites,
+            onDismiss = { showHomeLayoutDialog = false }
+        )
+    }
+
+    if (showHomeOptions) {
+        HomeOptionsDialog(
+            appThemeMode = uiState.appThemeMode,
+            appColorPalette = uiState.appColorPalette,
+            appLanguage = uiState.appLanguage,
+            eInkMode = uiState.eInkMode,
+            onAppThemeModeChange = viewModel::updateAppThemeMode,
+            onAppColorPaletteChange = viewModel::updateAppColorPalette,
+            onAppLanguageChange = viewModel::updateAppLanguage,
             onEInkModeChange = viewModel::updateEInkMode,
             onExportBackup = {
                 showHomeOptions = false
@@ -424,6 +466,12 @@ fun LibraryScreen(
             },
             onMarkUnread = {
                 viewModel.markUnread(book.id)
+                actionBook = null
+            },
+            onRefreshCache = {
+                viewModel.refreshBookCache(book.id) { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
                 actionBook = null
             },
             onDelete = {
@@ -472,6 +520,7 @@ fun BibliotecaScreen(
     val onlineResults by viewModel.onlineResults.collectAsStateWithLifecycle()
     val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
 
     var actionBook by remember { mutableStateOf<BookItem?>(null) }
     var editingBook by remember { mutableStateOf<BookItem?>(null) }
@@ -611,40 +660,50 @@ fun BibliotecaScreen(
                                 }
                             )
                         }
+                        if (uiState.bibliotecaViewMode != BibliotecaViewMode.LIST) {
+                            HorizontalDivider()
+                            Text(
+                                text = "Tamaño de miniaturas",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                            ThumbnailSize.entries.forEach { size ->
+                                DropdownMenuItem(
+                                    text = { Text(size.label) },
+                                    onClick = {
+                                        viewModel.updateThumbnailSize(size)
+                                        showSortMenu = false
+                                    },
+                                    trailingIcon = {
+                                        if (uiState.thumbnailSize == size) {
+                                            Icon(Icons.Outlined.Check, contentDescription = null)
+                                        }
+                                    }
+                                )
+                            }
+                        }
                         HorizontalDivider()
                         Text(
-                            text = "Tamaño de miniaturas",
+                            text = "Estado de lectura",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
-                        ThumbnailSize.entries.forEach { size ->
+                        LibraryStatusFilter.entries.forEach { filter ->
                             DropdownMenuItem(
-                                text = { Text(size.label) },
+                                text = { Text(filter.label) },
                                 onClick = {
-                                    viewModel.updateThumbnailSize(size)
+                                    viewModel.setStatusFilter(filter)
                                     showSortMenu = false
                                 },
                                 trailingIcon = {
-                                    if (uiState.thumbnailSize == size) {
+                                    if (uiState.statusFilter == filter) {
                                         Icon(Icons.Outlined.Check, contentDescription = null)
                                     }
                                 }
                             )
                         }
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("Leyendo") },
-                            onClick = {
-                                viewModel.setOnlyReading(!uiState.onlyReading)
-                                showSortMenu = false
-                            },
-                            trailingIcon = {
-                                if (uiState.onlyReading) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null)
-                                }
-                            }
-                        )
                     }
                 }
             )
@@ -767,7 +826,9 @@ fun BibliotecaScreen(
                             Text(
                                 text = when {
                                     uiState.searchQuery.isNotBlank() -> "No hay resultados para «${uiState.searchQuery}»."
-                                    uiState.onlyReading -> "No tienes elementos en lectura en esta sección."
+                                    uiState.statusFilter == LibraryStatusFilter.READING -> "No tienes elementos en lectura en esta sección."
+                                    uiState.statusFilter == LibraryStatusFilter.READ -> "Aún no tienes elementos leídos en esta sección."
+                                    uiState.statusFilter == LibraryStatusFilter.UNREAD -> "No tienes elementos sin leer en esta sección."
                                     uiState.selectedCategory == ContentCategory.BOOK -> "No hay libros en tu biblioteca."
                                     uiState.selectedCategory == ContentCategory.COMIC -> "No hay cómics en tu biblioteca."
                                     else -> "No hay mangas en tu biblioteca."
@@ -941,6 +1002,12 @@ fun BibliotecaScreen(
             },
             onMarkUnread = {
                 viewModel.markUnread(book.id)
+                actionBook = null
+            },
+            onRefreshCache = {
+                viewModel.refreshBookCache(book.id) { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
                 actionBook = null
             },
             onDelete = {
@@ -1222,14 +1289,15 @@ private fun CollectionCoverCard(
                 (collection.items.size - collection.unreadCount).toFloat() / collection.items.size.toFloat()
             } else 0f
             if (readRatio > 0f) {
-                LinearProgressIndicator(
-                    progress = { readRatio.coerceIn(0f, 1f) },
+                SmoothProgressBar(
+                    progress = readRatio,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(4.dp),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.Black.copy(alpha = 0.45f)
+                    trackColor = Color.Black.copy(alpha = 0.45f),
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Butt
                 )
             }
             // Insignia con cantidad de números (estilo colección de cómics)
@@ -1296,16 +1364,15 @@ private fun HomeTypeHeader(title: String) {
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecommendedSection(
+    title: String,
     items: List<RecommendedItem>,
     onRefresh: () -> Unit,
     onBookClick: (BookItem) -> Unit,
     onBookLongClick: (BookItem) -> Unit
 ) {
-    val featured = items.firstOrNull() ?: return
-    val others = items.drop(1)
+    if (items.isEmpty()) return
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1316,9 +1383,9 @@ private fun RecommendedSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Recomendados para ti",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
             )
             IconButton(onClick = onRefresh) {
                 Icon(
@@ -1327,87 +1394,19 @@ private fun RecommendedSection(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .combinedClickable(
-                    onClick = { onBookClick(featured.book) },
-                    onLongClick = { onBookLongClick(featured.book) }
-                ),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-            )
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(72.dp)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    BookCoverImage(
-                        book = featured.book,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    FormatBadge(format = featured.book.format)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = featured.book.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!featured.book.author.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = featured.book.author,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = featured.reason,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        if (others.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(14.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(items = others, key = { "rec_${it.book.id}" }) { rec ->
-                    BookCoverCard(
-                        book = rec.book,
-                        showProgress = false,
-                        onClick = { onBookClick(rec.book) },
-                        onLongClick = { onBookLongClick(rec.book) },
-                        modifier = Modifier.width(124.dp)
-                    )
-                }
+            items(items = items, key = { "rec_${it.book.id}" }) { rec ->
+                BookCoverCard(
+                    book = rec.book,
+                    showProgress = false,
+                    onClick = { onBookClick(rec.book) },
+                    onLongClick = { onBookLongClick(rec.book) },
+                    modifier = Modifier.width(124.dp)
+                )
             }
         }
     }
@@ -1454,44 +1453,108 @@ private fun BookSection(
     items: List<BookItem>,
     layoutMode: HomeLayoutMode,
     columns: Int,
+    coverSize: ThumbnailSize = ThumbnailSize.MEDIUM,
     showProgress: Boolean,
+    highlightHighestProgress: Boolean = false,
+    isSpotlightOnly: Boolean = false,
     onBookClick: (BookItem) -> Unit,
     onBookLongClick: (BookItem) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val featuredId = remember(items, highlightHighestProgress) {
+        if (highlightHighestProgress && items.size > 1) {
+            items.maxByOrNull { it.progressPercent }?.takeIf { it.progressPercent > 0f }?.id
+        } else {
+            null
+        }
+    }
+
+    val carouselBaseWidth = when (coverSize) {
+        ThumbnailSize.SMALL -> if (isSpotlightOnly) 150.dp else 106.dp
+        ThumbnailSize.MEDIUM -> if (isSpotlightOnly) 188.dp else 132.dp
+        ThumbnailSize.LARGE -> if (isSpotlightOnly) 224.dp else 172.dp
+    }
+    val gridHorizontalPadding = when (coverSize) {
+        ThumbnailSize.SMALL -> 24.dp
+        ThumbnailSize.MEDIUM -> 16.dp
+        ThumbnailSize.LARGE -> 10.dp
+    }
+    val gridSpacing = when (coverSize) {
+        ThumbnailSize.SMALL -> 14.dp
+        ThumbnailSize.MEDIUM -> 12.dp
+        ThumbnailSize.LARGE -> 8.dp
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isSpotlightOnly) Alignment.CenterHorizontally else Alignment.Start
+    ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (isSpotlightOnly) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            textAlign = if (isSpotlightOnly) TextAlign.Center else TextAlign.Start,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(if (isSpotlightOnly) 14.dp else 8.dp))
 
         if (layoutMode == HomeLayoutMode.GALLERY) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = if (isSpotlightOnly) 24.dp else 16.dp),
+                horizontalArrangement = if (isSpotlightOnly) {
+                    Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
+                } else {
+                    Arrangement.spacedBy(12.dp)
+                },
+                verticalAlignment = Alignment.Bottom
             ) {
                 items(items = items, key = { it.id }) { book ->
+                    val cardWidth = if (!isSpotlightOnly && book.id == featuredId) {
+                        carouselBaseWidth + 20.dp
+                    } else {
+                        carouselBaseWidth
+                    }
                     BookCoverCard(
                         book = book,
                         showProgress = showProgress,
+                        centerText = isSpotlightOnly,
                         onClick = { onBookClick(book) },
                         onLongClick = { onBookLongClick(book) },
-                        modifier = Modifier.width(124.dp)
+                        modifier = Modifier.width(cardWidth)
                     )
                 }
             }
-        } else {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+        } else if (isSpotlightOnly && items.size == 1) {
+            val single = items.first()
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
             ) {
-                items.chunked(columns).forEach { rowItems ->
+                BookCoverCard(
+                    book = single,
+                    showProgress = showProgress,
+                    centerText = true,
+                    onClick = { onBookClick(single) },
+                    onLongClick = { onBookLongClick(single) },
+                    modifier = Modifier.width(carouselBaseWidth + 16.dp)
+                )
+            }
+        } else {
+            val effectiveColumns = columns.coerceIn(2, 4)
+            Column(
+                modifier = Modifier.padding(horizontal = gridHorizontalPadding),
+                verticalArrangement = Arrangement.spacedBy(if (isSpotlightOnly) 18.dp else 14.dp)
+            ) {
+                items.chunked(effectiveColumns).forEach { rowItems ->
                     BookGridRow(
                         items = rowItems,
-                        columns = columns,
+                        columns = effectiveColumns,
                         showProgress = showProgress,
+                        featuredBookId = featuredId,
+                        centerText = isSpotlightOnly,
+                        horizontalGap = gridSpacing,
                         onBookClick = onBookClick,
                         onBookLongClick = onBookLongClick
                     )
@@ -1506,21 +1569,27 @@ private fun BookGridRow(
     items: List<BookItem>,
     columns: Int,
     showProgress: Boolean,
+    featuredBookId: String? = null,
+    centerText: Boolean = false,
+    horizontalGap: androidx.compose.ui.unit.Dp = 10.dp,
     onBookClick: (BookItem) -> Unit,
     onBookLongClick: (BookItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+        verticalAlignment = Alignment.Bottom
     ) {
         items.forEach { book ->
+            val weight = if (featuredBookId != null && book.id == featuredBookId) 1.24f else 1f
             BookCoverCard(
                 book = book,
                 showProgress = showProgress,
+                centerText = centerText,
                 onClick = { onBookClick(book) },
                 onLongClick = { onBookLongClick(book) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(weight)
             )
         }
         repeat((columns - items.size).coerceAtLeast(0)) {
@@ -1536,7 +1605,8 @@ private fun BookCoverCard(
     showProgress: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    centerText: Boolean = false
 ) {
     // Sin .clip() en la Column externa para evitar que el border radius recorte el % inferior
     Column(
@@ -1591,39 +1661,33 @@ private fun BookCoverCard(
             }
             if (showProgress) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.78f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.86f),
+                    border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
+                        .padding(6.dp)
                 ) {
                     Text(
-                        text = formatProgressLabel(book),
+                        text = "${formatProgressLabel(book)} leído",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { book.progressPercent.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(5.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.Black.copy(alpha = 0.45f)
-                )
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
             text = book.title,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
+            textAlign = if (centerText) TextAlign.Center else TextAlign.Start,
             minLines = 2,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -1676,8 +1740,8 @@ private fun LibraryListItem(
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { book.progressPercent.coerceIn(0f, 1f) },
+                SmoothProgressBar(
+                    progress = book.progressPercent,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)

@@ -23,11 +23,17 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +69,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import com.lector.epubcomics.core.ui.components.SmoothSlider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -85,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -531,24 +538,63 @@ fun EpubReaderScreen(
                         isReaderSepia -> Color(0xFF3E2F1C)
                         else -> Color(0xFF1A1A1A)
                     }
+                    val readerBackdropColor = when {
+                        eInkMode -> Color(0xFFEAEAEA)
+                        isReaderDark -> Color(0xFF0A0A0A)
+                        isReaderSepia -> Color(0xFFE0D5B7)
+                        else -> Color(0xFFE8E8E8)
+                    }
+                    val pageScale by animateFloatAsState(
+                        targetValue = if (showBars) 0.74f else 1f,
+                        animationSpec = if (eInkMode) tween(0) else tween(240, easing = FastOutSlowInEasing),
+                        label = "epubMinimizeScale"
+                    )
+                    val pageCorner by animateDpAsState(
+                        targetValue = if (showBars) 18.dp else 0.dp,
+                        animationSpec = if (eInkMode) tween(0) else tween(240, easing = FastOutSlowInEasing),
+                        label = "epubMinimizeCorner"
+                    )
                     var contentTopOffsetPx by remember { mutableIntStateOf(0) }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(readerBgColor)
+                            .background(if (showBars) readerBackdropColor else readerBgColor)
                     ) {
-                        // Solo aplica recorte de cámara (0dp en tablets sin cámara en pantalla)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .windowInsetsPadding(
-                                    WindowInsets.displayCutout.only(WindowInsetsSides.Top)
-                                )
-                                .padding(top = 12.dp, bottom = 14.dp)
-                                .onGloballyPositioned { coords ->
-                                    contentTopOffsetPx = coords.positionInParent().y.roundToInt()
+                                .graphicsLayer {
+                                    scaleX = pageScale
+                                    scaleY = pageScale
+                                    shape = RoundedCornerShape(pageCorner)
+                                    clip = showBars
+                                    shadowElevation = if (showBars && !eInkMode) 20f else 0f
                                 }
+                                .then(
+                                    if (showBars) {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = readerBarContentColor.copy(alpha = if (eInkMode) 0.8f else 0.18f),
+                                            shape = RoundedCornerShape(pageCorner)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .background(readerBgColor)
                         ) {
+                            // Solo aplica recorte de cámara (0dp en tablets sin cámara en pantalla)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(
+                                        WindowInsets.displayCutout.only(WindowInsetsSides.Top)
+                                    )
+                                    .padding(top = 12.dp, bottom = 14.dp)
+                                    .onGloballyPositioned { coords ->
+                                        contentTopOffsetPx = coords.positionInParent().y.roundToInt()
+                                    }
+                            ) {
                             EpubNavigatorHost(
                                 readyState = state,
                                 initialPreferences = settings.epubPreferences,
@@ -637,6 +683,18 @@ fun EpubReaderScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
+                        if (showBars) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { showBars = false }
+                                    )
+                            )
+                        }
+                        }
                     }
 
                     // Barra superior (mismo color exacto que el fondo del libro: Claro, Sepia u Oscuro)
@@ -704,123 +762,124 @@ fun EpubReaderScreen(
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = Color.Transparent
+                                    containerColor = Color.Transparent,
+                                    titleContentColor = readerBarContentColor,
+                                    navigationIconContentColor = readerBarContentColor,
+                                    actionIconContentColor = readerBarContentColor
                                 )
                             )
                         }
                     }
 
-                    // Cápsula flotante inferior (estilo píldora) con barra deslizante y texto de avance
+                    // Barra inferior plana de borde a borde integrada al tema del libro (Opción A)
                     AnimatedVisibility(
                         visible = showBars,
                         enter = if (eInkMode) EnterTransition.None else fadeIn(),
                         exit = if (eInkMode) ExitTransition.None else fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     ) {
-                        val capsuleBg = when {
-                            eInkMode -> Color.White
-                            isReaderDark -> Color(0xFF141414)
-                            isReaderSepia -> Color(0xFFECE2C6)
-                            else -> Color(0xFFF7F7F7)
-                        }
                         Surface(
-                            shape = RoundedCornerShape(28.dp),
-                            color = capsuleBg,
+                            color = if (eInkMode) Color.White else readerBgColor,
                             contentColor = readerBarContentColor,
-                            border = when {
-                                eInkMode -> BorderStroke(1.5.dp, Color.Black)
-                                isReaderDark -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
-                                else -> BorderStroke(1.dp, readerBarContentColor.copy(alpha = 0.12f))
-                            },
-                            shadowElevation = if (eInkMode) 0.dp else 8.dp,
+                            shadowElevation = 0.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                val currentPos = (currentLocator?.locations?.position ?: 1).toFloat()
-                                var sliderPos by remember(currentPos) { mutableFloatStateOf(currentPos) }
-                                var isDraggingSlider by remember { mutableStateOf(false) }
+                                androidx.compose.material3.HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = readerBarContentColor.copy(alpha = if (eInkMode) 0.5f else 0.12f)
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    val currentPos = (currentLocator?.locations?.position ?: 1).toFloat()
+                                    var sliderPos by remember(currentPos) { mutableFloatStateOf(currentPos) }
+                                    var isDraggingSlider by remember { mutableStateOf(false) }
 
-                                if (state.totalPages > 1) {
-                                    Slider(
-                                        value = sliderPos,
-                                        onValueChange = {
-                                            isDraggingSlider = true
-                                            sliderPos = it
-                                        },
-                                        onValueChangeFinished = {
-                                            isDraggingSlider = false
-                                            val index = (sliderPos.roundToInt() - 1)
-                                                .coerceIn(0, state.positions.lastIndex)
-                                            state.positions.getOrNull(index)?.let { target ->
-                                                navigatorRef?.go(target, animated = false)
+                                    if (state.totalPages > 1) {
+                                        SmoothSlider(
+                                            value = sliderPos,
+                                            onValueChange = {
+                                                isDraggingSlider = true
+                                                sliderPos = it
+                                            },
+                                            onValueChangeFinished = {
+                                                isDraggingSlider = false
+                                                val index = (sliderPos.roundToInt() - 1)
+                                                    .coerceIn(0, state.positions.lastIndex)
+                                                state.positions.getOrNull(index)?.let { target ->
+                                                    navigatorRef?.go(target, animated = false)
+                                                }
+                                            },
+                                            valueRange = 1f..state.totalPages.toFloat(),
+                                            activeColor = MaterialTheme.colorScheme.primary,
+                                            inactiveColor = readerBarContentColor.copy(alpha = 0.22f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(28.dp)
+                                        )
+                                    }
+
+                                    val chapterTitle = currentLocator?.title?.takeIf { it.isNotBlank() }
+                                    if (chapterTitle != null && !isDraggingSlider) {
+                                        Text(
+                                            text = chapterTitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = readerBarContentColor.copy(alpha = 0.72f),
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    val displayPage = if (isDraggingSlider) sliderPos.roundToInt() else currentLocator?.locations?.position
+                                    val pct = if (isDraggingSlider && state.totalPages > 0) {
+                                        ((sliderPos / state.totalPages.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+                                    } else {
+                                        ((currentLocator?.locations?.totalProgression ?: 0.0) * 100).roundToInt()
+                                    }
+                                    val pageLabel = if (isDraggingSlider && displayPage != null && state.totalPages > 0) {
+                                        "Pág. $displayPage / ${state.totalPages} · $pct%"
+                                    } else {
+                                        when (settings.progressDisplayMode) {
+                                            ProgressDisplayMode.PERCENTAGE -> "$pct% leído"
+                                            ProgressDisplayMode.PAGE_NUMBER -> {
+                                                if (displayPage != null && state.totalPages > 0) {
+                                                    "Pág. $displayPage / ${state.totalPages}"
+                                                } else {
+                                                    "$pct%"
+                                                }
                                             }
-                                        },
-                                        valueRange = 1f..state.totalPages.toFloat(),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(28.dp)
-                                    )
-                                }
-
-                                val chapterTitle = currentLocator?.title?.takeIf { it.isNotBlank() }
-                                if (chapterTitle != null && !isDraggingSlider) {
-                                    Text(
-                                        text = chapterTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = readerBarContentColor.copy(alpha = 0.72f),
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-
-                                val displayPage = if (isDraggingSlider) sliderPos.roundToInt() else currentLocator?.locations?.position
-                                val pct = if (isDraggingSlider && state.totalPages > 0) {
-                                    ((sliderPos / state.totalPages.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
-                                } else {
-                                    ((currentLocator?.locations?.totalProgression ?: 0.0) * 100).roundToInt()
-                                }
-                                val pageLabel = if (isDraggingSlider && displayPage != null && state.totalPages > 0) {
-                                    "Pág. $displayPage / ${state.totalPages} · $pct%"
-                                } else {
-                                    when (settings.progressDisplayMode) {
-                                        ProgressDisplayMode.PERCENTAGE -> "$pct% leído"
-                                        ProgressDisplayMode.PAGE_NUMBER -> {
-                                            if (displayPage != null && state.totalPages > 0) {
-                                                "Pág. $displayPage / ${state.totalPages}"
-                                            } else {
-                                                "$pct%"
-                                            }
-                                        }
-                                        ProgressDisplayMode.REMAINING_PAGES -> {
-                                            if (displayPage != null && state.totalPages > 0) {
-                                                val remainingBook = (state.totalPages - displayPage).coerceAtLeast(0)
-                                                "Faltan $remainingBook págs."
-                                            } else {
-                                                "$pct%"
+                                            ProgressDisplayMode.REMAINING_PAGES -> {
+                                                if (displayPage != null && state.totalPages > 0) {
+                                                    val remainingBook = (state.totalPages - displayPage).coerceAtLeast(0)
+                                                    "Faltan $remainingBook págs."
+                                                } else {
+                                                    "$pct%"
+                                                }
                                             }
                                         }
                                     }
+                                    Text(
+                                        text = pageLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = readerBarContentColor.copy(alpha = 0.88f),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp)
+                                    )
                                 }
-                                Text(
-                                    text = pageLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = readerBarContentColor.copy(alpha = 0.88f),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 2.dp)
-                                )
                             }
                         }
                     }
@@ -838,6 +897,7 @@ fun EpubReaderScreen(
                                     links = state.tableOfContents,
                                     bookmarks = bookmarks,
                                     highlights = highlights,
+                                    onDismiss = { showTocSheet = false },
                                     onLinkClick = { link ->
                                         navigatorRef?.go(link, animated = true)
                                         showTocSheet = false
@@ -877,6 +937,10 @@ fun EpubReaderScreen(
                                     results = searchResults,
                                     isSearching = isSearching,
                                     onSearch = viewModel::searchInBook,
+                                    onDismiss = {
+                                        showSearchSheet = false
+                                        viewModel.clearSearch()
+                                    },
                                     onResultClick = { loc ->
                                         navigatorRef?.go(loc, animated = true)
                                         showSearchSheet = false
@@ -898,6 +962,7 @@ fun EpubReaderScreen(
                                     settings = settings,
                                     sleepTimerMinutesLeft = sleepTimerMinutesLeft,
                                     customFontName = customFontName,
+                                    onDismiss = { showSettingsSheet = false },
                                     onImportCustomFont = { fontPickerLauncher.launch(arrayOf("*/*")) },
                                     onClearCustomFont = viewModel::clearCustomFont,
                                     onThemeChange = viewModel::updateTheme,

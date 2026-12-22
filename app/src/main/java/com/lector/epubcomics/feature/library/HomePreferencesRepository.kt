@@ -60,6 +60,8 @@ enum class ComicScrollSpeed(val label: String, val durationMs: Int) {
 data class HomeSettings(
     val readingLimit: Int = 10, // 0 = Todos
     val layoutMode: HomeLayoutMode = HomeLayoutMode.GALLERY,
+    val homeGridColumns: Int = 3,
+    val homeCoverSize: ThumbnailSize = ThumbnailSize.MEDIUM,
     val bookViewMode: BibliotecaViewMode = BibliotecaViewMode.LIST,
     val comicViewMode: BibliotecaViewMode = BibliotecaViewMode.COLLECTIONS,
     val mangaViewMode: BibliotecaViewMode = BibliotecaViewMode.COLLECTIONS,
@@ -115,6 +117,8 @@ class HomePreferencesRepository @Inject constructor(
     private object Keys {
         val READING_LIMIT = intPreferencesKey("reading_limit")
         val LAYOUT_MODE = stringPreferencesKey("layout_mode")
+        val HOME_GRID_COLUMNS = intPreferencesKey("home_grid_columns")
+        val HOME_COVER_SIZE = stringPreferencesKey("home_cover_size")
         val BOOK_VIEW_MODE = stringPreferencesKey("book_view_mode")
         val COMIC_VIEW_MODE = stringPreferencesKey("comic_view_mode")
         val MANGA_VIEW_MODE = stringPreferencesKey("manga_view_mode")
@@ -151,6 +155,10 @@ class HomePreferencesRepository @Inject constructor(
         val mode = prefs[Keys.LAYOUT_MODE]?.let { name ->
             HomeLayoutMode.entries.firstOrNull { it.name == name }
         } ?: HomeLayoutMode.GALLERY
+        val homeGridCols = (prefs[Keys.HOME_GRID_COLUMNS] ?: 3).coerceIn(2, 4)
+        val homeCoverSize = prefs[Keys.HOME_COVER_SIZE]?.let { name ->
+            ThumbnailSize.entries.firstOrNull { it.name == name }
+        } ?: ThumbnailSize.MEDIUM
         val bookView = prefs[Keys.BOOK_VIEW_MODE]?.let { name ->
             BibliotecaViewMode.entries.firstOrNull { it.name == name }
         } ?: BibliotecaViewMode.LIST
@@ -208,6 +216,8 @@ class HomePreferencesRepository @Inject constructor(
         HomeSettings(
             readingLimit = limit,
             layoutMode = mode,
+            homeGridColumns = homeGridCols,
+            homeCoverSize = homeCoverSize,
             bookViewMode = bookView,
             comicViewMode = comicView,
             mangaViewMode = mangaView,
@@ -245,6 +255,14 @@ class HomePreferencesRepository @Inject constructor(
 
     suspend fun updateLayoutMode(mode: HomeLayoutMode) {
         context.homeDataStore.edit { it[Keys.LAYOUT_MODE] = mode.name }
+    }
+
+    suspend fun updateHomeGridColumns(columns: Int) {
+        context.homeDataStore.edit { it[Keys.HOME_GRID_COLUMNS] = columns.coerceIn(2, 4) }
+    }
+
+    suspend fun updateHomeCoverSize(size: ThumbnailSize) {
+        context.homeDataStore.edit { it[Keys.HOME_COVER_SIZE] = size.name }
     }
 
     suspend fun updateBibliotecaViewMode(category: ContentCategory, mode: BibliotecaViewMode) {

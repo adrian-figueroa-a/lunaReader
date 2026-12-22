@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Search
@@ -37,7 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import com.lector.epubcomics.core.ui.components.SmoothSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -76,6 +77,7 @@ fun TocBookmarksHighlightsSheet(
     links: List<Link>,
     bookmarks: List<BookmarkEntity>,
     highlights: List<HighlightEntity>,
+    onDismiss: () -> Unit = {},
     onLinkClick: (Link) -> Unit,
     onBookmarkClick: (BookmarkEntity) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
@@ -91,6 +93,21 @@ fun TocBookmarksHighlightsSheet(
             .heightIn(min = 280.dp, max = 520.dp)
             .padding(bottom = 24.dp)
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 8.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Contenido",
+                style = MaterialTheme.typography.titleMedium
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+            }
+        }
         TabRow(selectedTabIndex = selectedTab) {
             tabs.forEachIndexed { index, title ->
                 Tab(
@@ -235,6 +252,7 @@ fun SearchInBookSheet(
     results: List<Locator>,
     isSearching: Boolean,
     onSearch: (String) -> Unit,
+    onDismiss: () -> Unit = {},
     onResultClick: (Locator) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -246,10 +264,19 @@ fun SearchInBookSheet(
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .padding(bottom = 24.dp)
     ) {
-        Text(
-            text = "Buscar en el libro",
-            style = MaterialTheme.typography.titleMedium
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Buscar en el libro",
+                style = MaterialTheme.typography.titleMedium
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
             value = query,
@@ -392,6 +419,7 @@ fun EpubSettingsSheetContent(
     settings: ReaderSettingsState,
     sleepTimerMinutesLeft: Int?,
     customFontName: String? = null,
+    onDismiss: () -> Unit = {},
     onImportCustomFont: () -> Unit = {},
     onClearCustomFont: () -> Unit = {},
     onThemeChange: (Theme) -> Unit,
@@ -420,7 +448,16 @@ fun EpubSettingsSheetContent(
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(text = "Ajustes de lectura", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = "Ajustes de lectura", style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+            }
+        }
 
         // Tema (menú desplegable)
         var themeExpanded by remember { mutableStateOf(false) }
@@ -500,7 +537,7 @@ fun EpubSettingsSheetContent(
                 text = "Tamaño de fuente (${(fontSize * 100).roundToInt()}%)",
                 style = MaterialTheme.typography.labelLarge
             )
-            Slider(
+            SmoothSlider(
                 value = fontSize,
                 onValueChange = { onFontSizeChange(it.toDouble()) },
                 valueRange = 0.7f..2.0f
@@ -514,7 +551,7 @@ fun EpubSettingsSheetContent(
                 text = "Interlineado (${"%.1f".format(lineHeight)})",
                 style = MaterialTheme.typography.labelLarge
             )
-            Slider(
+            SmoothSlider(
                 value = lineHeight,
                 onValueChange = { onLineHeightChange(it.toDouble()) },
                 valueRange = 1.0f..2.0f
@@ -528,7 +565,7 @@ fun EpubSettingsSheetContent(
                 text = "Márgenes laterales (${"%.1f".format(margins)})",
                 style = MaterialTheme.typography.labelLarge
             )
-            Slider(
+            SmoothSlider(
                 value = margins,
                 onValueChange = { onPageMarginsChange(it.toDouble()) },
                 valueRange = 0.4f..2.2f
@@ -659,7 +696,7 @@ fun EpubSettingsSheetContent(
                 style = MaterialTheme.typography.labelLarge
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Slider(
+                SmoothSlider(
                     value = if (isSystem) 0.5f else settings.brightness,
                     onValueChange = onBrightnessChange,
                     valueRange = 0.05f..1.0f,
