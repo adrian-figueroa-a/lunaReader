@@ -3,6 +3,7 @@ package com.lector.epubcomics.feature.stats
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -195,12 +196,22 @@ fun StatsScreen(
                                 .height(8.dp)
                                 .clip(RoundedCornerShape(4.dp))
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             listOf(10, 20, 30, 60).forEach { mins ->
                                 FilterChip(
                                     selected = stats.dailyGoalMinutes == mins,
                                     onClick = { viewModel.updateDailyGoal(mins) },
-                                    label = { Text("$mins min") }
+                                    label = {
+                                        Text(
+                                            text = "$mins min",
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 )
                             }
                         }

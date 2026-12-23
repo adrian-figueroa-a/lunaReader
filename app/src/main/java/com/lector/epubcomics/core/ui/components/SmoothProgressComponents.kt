@@ -2,24 +2,27 @@ package com.lector.epubcomics.core.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Barra de progreso lineal continua sin el corte (gapSize) ni el punto final
- * que Material 3 1.3+ dibuja por defecto.
+ * Barra de progreso lineal 100% continua: dibuja el riel completo de fondo y el relleno encima,
+ * eliminando cualquier corte, pellizco entre puntas redondeadas o punto final de Material 3.
  */
 @Composable
 fun SmoothProgressBar(
@@ -27,17 +30,25 @@ fun SmoothProgressBar(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
-    strokeCap: StrokeCap = StrokeCap.Round
+    rounded: Boolean = true
 ) {
-    LinearProgressIndicator(
-        progress = { progress.coerceIn(0f, 1f) },
-        modifier = modifier,
-        color = color,
-        trackColor = trackColor,
-        strokeCap = strokeCap,
-        gapSize = 0.dp,
-        drawStopIndicator = {}
-    )
+    val clamped = progress.coerceIn(0f, 1f)
+    val shape = if (rounded) RoundedCornerShape(50) else RectangleShape
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(trackColor)
+    ) {
+        if (clamped > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(clamped)
+                    .clip(shape)
+                    .background(color)
+            )
+        }
+    }
 }
 
 /**

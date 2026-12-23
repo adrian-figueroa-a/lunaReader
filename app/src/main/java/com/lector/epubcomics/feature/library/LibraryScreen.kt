@@ -1297,7 +1297,7 @@ private fun CollectionCoverCard(
                         .height(4.dp),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = Color.Black.copy(alpha = 0.45f),
-                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Butt
+                    rounded = false
                 )
             }
             // Insignia con cantidad de números (estilo colección de cómics)
