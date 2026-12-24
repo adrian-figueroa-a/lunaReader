@@ -46,6 +46,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lector.epubcomics.core.database.BookmarkEntity
 import com.lector.epubcomics.core.database.HighlightEntity
+import com.lector.epubcomics.core.files.DictionaryResult
+import com.lector.epubcomics.core.files.DictionaryTranslateService
 import com.lector.epubcomics.core.reader.epub.OrientationLock
 import com.lector.epubcomics.core.reader.epub.PageAnimationMode
 import com.lector.epubcomics.core.reader.epub.ProgressDisplayMode
@@ -821,4 +824,177 @@ private fun SettingsSwitchRow(
         Spacer(modifier = Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
+}
+
+@Composable
+fun QuickDictionaryTranslateDialog(
+    selectedText: String,
+    onOpenWebFallback: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Diccionario, 1 = Traducir
+    var isLoadingDict by remember(selectedText) { mutableStateOf(true) }
+    var dictResult by remember(selectedText) { mutableStateOf<DictionaryResult?>(null) }
+
+    var enToEs by remember { mutableStateOf(true) }
+    var isLoadingTrans by remember(selectedText, enToEs) { mutableStateOf(true) }
+    var translatedText by remember(selectedText, enToEs) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedText) {
+        isLoadingDict = true
+        dictResult = DictionaryTranslateService.define(selectedText)
+        isLoadingDict = false
+    }
+
+    LaunchedEffect(selectedText, enToEs) {
+        isLoadingTrans = true
+        translatedText = DictionaryTranslateService.translate(
+            text = selectedText,
+            fromLang = if (enToEs) "en" else "es",
+            toLang = if (enToEs) "es" else "en"
+        )
+        isLoadingTrans = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = selectedText.trim().take(36),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("Diccionario") }
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text("Traducir") }
+                    )
+                }
+
+                if (selectedTab == 0) {
+                    when {
+                        isLoadingDict -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            }
+                        }
+                        dictResult != null -> {
+                            val res = dictResult!!
+                            if (!res.phonetic.isNullOrBlank()) {
+                                Text(
+                                    text = res.phonetic,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            res.meanings.forEach { meaning ->
+                                Text(
+                                    text = "• $meaning",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            if (res.source.isNotBlank()) {
+                                Text(
+                                    text = "Fuente: ${res.source}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = "No se encontró una definición en línea para este texto (o estás sin conexión).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = enToEs,
+                            onClick = { enToEs = true },
+                            label = { Text("EN → ES") }
+                        )
+                        FilterChip(
+                            selected = !enToEs,
+                            onClick = { enToEs = false },
+                            label = { Text("ES → EN") }
+                        )
+                    }
+                    when {
+                        isLoadingTrans -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            }
+                        }
+                        !translatedText.isNullOrBlank() -> {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = translatedText!!,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = "No se pudo traducir (verifica tu conexión o usa la búsqueda externa).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val prefix = if (selectedTab == 0) "definir" else "traducir"
+                onOpenWebFallback("$prefix $selectedText")
+            }) {
+                Text("Buscar en web")
+            }
+        }
+    )
 }

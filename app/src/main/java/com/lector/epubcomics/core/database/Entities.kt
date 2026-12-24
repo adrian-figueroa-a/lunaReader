@@ -26,6 +26,8 @@ data class BookEntity(
     val coverPath: String?,
     val folderName: String? = null,
     val series: String? = null,
+    val synopsis: String? = null,
+    val isPrivate: Boolean = false,
     val rating: Int = 0,
     val tags: String = "",
     val progressPercent: Float = 0f,
@@ -77,4 +79,10 @@ data class HighlightEntity(
     val colorArgb: Int,
     val locatorJson: String,
     val createdAt: Long
+)
+
+@Entity(tableName = "daily_reading")
+data class DailyReadingEntity(
+    @PrimaryKey val dateKey: String, // ISO YYYY-MM-DD
+    val minutes: Int
 )

@@ -43,6 +43,24 @@ interface BookDao {
     @Query("UPDATE books SET title = :title, author = :author, rating = :rating, coverPath = :coverPath WHERE id = :bookId")
     suspend fun updateMetadataWithCover(bookId: String, title: String, author: String?, rating: Int, coverPath: String?)
 
+    @Query("UPDATE books SET title = :title, author = :author, series = :series, category = :category, synopsis = :synopsis, rating = :rating, coverPath = :coverPath WHERE id = :bookId")
+    suspend fun updateFullMetadata(
+        bookId: String,
+        title: String,
+        author: String?,
+        series: String?,
+        category: ContentCategory,
+        synopsis: String?,
+        rating: Int,
+        coverPath: String?
+    )
+
+    @Query("UPDATE books SET isPrivate = :isPrivate WHERE id = :bookId")
+    suspend fun updatePrivate(bookId: String, isPrivate: Boolean)
+
+    @Query("UPDATE books SET isPrivate = :isPrivate WHERE COALESCE(folderName, 'Sin carpeta') = :folderName AND category = :category")
+    suspend fun updateCollectionPrivate(folderName: String, category: ContentCategory, isPrivate: Boolean)
+
     @Query("UPDATE books SET folderName = :folderName WHERE id = :bookId")
     suspend fun updateFolderName(bookId: String, folderName: String?)
 
@@ -109,6 +127,9 @@ interface HighlightDao {
     @Query("SELECT * FROM highlights ORDER BY createdAt DESC")
     suspend fun getAll(): List<HighlightEntity>
 
+    @Query("SELECT * FROM highlights ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<HighlightEntity>>
+
     @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY createdAt DESC")
     fun observeForBook(bookId: String): Flow<List<HighlightEntity>>
 
@@ -117,4 +138,22 @@ interface HighlightDao {
 
     @Query("DELETE FROM highlights WHERE id = :highlightId")
     suspend fun delete(highlightId: Long)
+}
+
+@Dao
+interface DailyReadingDao {
+    @Query("SELECT * FROM daily_reading ORDER BY dateKey ASC")
+    fun observeAll(): Flow<List<DailyReadingEntity>>
+
+    @Query("SELECT * FROM daily_reading WHERE dateKey = :dateKey")
+    suspend fun getByDate(dateKey: String): DailyReadingEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: DailyReadingEntity)
+
+    suspend fun addMinutes(dateKey: String, deltaMinutes: Int) {
+        if (deltaMinutes <= 0) return
+        val existing = getByDate(dateKey)
+        upsert(DailyReadingEntity(dateKey = dateKey, minutes = (existing?.minutes ?: 0) + deltaMinutes))
+    }
 }

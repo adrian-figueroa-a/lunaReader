@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.lector.epubcomics.core.database.AuthorizedFolderDao
 import com.lector.epubcomics.core.database.BookDao
 import com.lector.epubcomics.core.database.BookEntity
+import com.lector.epubcomics.core.database.HighlightDao
+import com.lector.epubcomics.core.database.HighlightEntity
 import com.lector.epubcomics.core.files.BookImporter
 import com.lector.epubcomics.core.files.LibraryBackupManager
 import com.lector.epubcomics.core.files.OnlineMetadataCandidate
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import javax.inject.Inject
 import kotlin.random.Random
 
@@ -49,6 +52,15 @@ enum class LibraryStatusFilter(val label: String) {
 data class RecommendedItem(
     val book: BookItem,
     val reason: String
+)
+
+data class HighlightSearchHit(
+    val highlightId: Long,
+    val bookId: String,
+    val bookTitle: String,
+    val bookFormat: com.lector.epubcomics.core.model.BookFormat,
+    val selectedText: String,
+    val note: String?
 )
 
 data class BookCollection(
@@ -106,6 +118,11 @@ data class LibraryUiState(
     val showRecent: Boolean = true,
     val showFavorites: Boolean = false,
     val eInkMode: Boolean = false,
+    val hasPrivateItems: Boolean = false,
+    val hasPrivatePin: Boolean = false,
+    val privateUnlocked: Boolean = false,
+    val allVisibleBooks: List<BookItem> = emptyList(),
+    val allVisibleHighlights: List<HighlightSearchHit> = emptyList(),
     val isLoading: Boolean = true,
     val isEmpty: Boolean = false
 )
@@ -114,6 +131,7 @@ data class LibraryUiState(
 class LibraryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val bookDao: BookDao,
+    private val highlightDao: HighlightDao,
     private val authorizedFolderDao: AuthorizedFolderDao,
     private val safFileRepository: SafFileRepository,
     private val bookImporter: BookImporter,
@@ -200,29 +218,50 @@ class LibraryViewModel @Inject constructor(
     private val _isSearchingOnline = MutableStateFlow(false)
     val isSearchingOnline: StateFlow<Boolean> = _isSearchingOnline.asStateFlow()
 
+    private val _privateUnlocked = MutableStateFlow(false)
+
     val uiState: StateFlow<LibraryUiState> = combine(
         bookDao.observeAllBooks(),
+        highlightDao.observeAll(),
         selectedCategory,
         statusFilter,
         searchQuery,
         homePreferencesRepository.settings,
         recommendationSeeds,
         currentFolderPath,
-        selectedTag
+        selectedTag,
+        _privateUnlocked
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val entities = values[0] as List<BookEntity>
-        val category = values[1] as ContentCategory
-        val filter = values[2] as LibraryStatusFilter
-        val query = values[3] as String
-        val homeSettings = values[4] as HomeSettings
         @Suppress("UNCHECKED_CAST")
-        val seeds = values[5] as Map<ContentCategory, Int>
-        val activeFolder = values[6] as String?
-        val activeTag = values[7] as String?
+        val highlightEntities = values[1] as List<HighlightEntity>
+        val category = values[2] as ContentCategory
+        val filter = values[3] as LibraryStatusFilter
+        val query = values[4] as String
+        val homeSettings = values[5] as HomeSettings
+        @Suppress("UNCHECKED_CAST")
+        val seeds = values[6] as Map<ContentCategory, Int>
+        val activeFolder = values[7] as String?
+        val activeTag = values[8] as String?
+        val unlocked = values[9] as Boolean
         val sort = homeSettings.sortFor(category)
 
-        val items = deduplicateByTitle(entities.map { it.toDomain() })
+        val allItems = deduplicateByTitle(entities.map { it.toDomain() })
+        val hasPrivateItems = allItems.any { it.isPrivate }
+        val items = if (unlocked) allItems else allItems.filterNot { it.isPrivate }
+        val visibleById = items.associateBy { it.id }
+        val visibleHighlights = highlightEntities.mapNotNull { h ->
+            val book = visibleById[h.bookId] ?: return@mapNotNull null
+            HighlightSearchHit(
+                highlightId = h.id,
+                bookId = book.id,
+                bookTitle = book.title,
+                bookFormat = book.format,
+                selectedText = h.selectedText,
+                note = h.note
+            )
+        }
         val limit = homeSettings.readingLimit
 
         val readingAll = run {
@@ -394,6 +433,11 @@ class LibraryViewModel @Inject constructor(
             showRecent = homeSettings.showRecent,
             showFavorites = homeSettings.showFavorites,
             eInkMode = homeSettings.eInkMode,
+            hasPrivateItems = hasPrivateItems,
+            hasPrivatePin = !homeSettings.privatePinHash.isNullOrBlank(),
+            privateUnlocked = unlocked,
+            allVisibleBooks = items,
+            allVisibleHighlights = visibleHighlights,
             isLoading = false,
             isEmpty = items.isEmpty()
         )
@@ -543,22 +587,105 @@ class LibraryViewModel @Inject constructor(
         title: String,
         author: String?,
         rating: Int,
-        coverUrl: String? = null
+        coverUrl: String? = null,
+        series: String? = null,
+        category: ContentCategory? = null,
+        synopsis: String? = null,
+        customCoverUri: Uri? = null
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) return
         val cleanAuthor = author?.trim()?.ifBlank { null }
+        val cleanSeries = series?.trim()?.ifBlank { null }
+        val cleanSynopsis = synopsis?.trim()?.ifBlank { null }
         val clampedRating = rating.coerceIn(0, 5)
         viewModelScope.launch {
-            if (!coverUrl.isNullOrBlank()) {
-                val downloaded = onlineMetadataService.downloadCover(coverUrl, bookId)
-                if (downloaded != null) {
-                    bookDao.updateMetadataWithCover(bookId, cleanTitle, cleanAuthor, clampedRating, downloaded)
-                    return@launch
-                }
+            val existing = bookDao.getById(bookId) ?: return@launch
+            val resolvedCategory = category ?: existing.category
+            var resolvedCover = existing.coverPath
+            if (customCoverUri != null) {
+                resolvedCover = saveCustomCoverFromUri(customCoverUri, bookId) ?: resolvedCover
+            } else if (!coverUrl.isNullOrBlank()) {
+                resolvedCover = onlineMetadataService.downloadCover(coverUrl, bookId) ?: resolvedCover
             }
-            bookDao.updateMetadata(bookId, cleanTitle, cleanAuthor, clampedRating)
+            bookDao.updateFullMetadata(
+                bookId = bookId,
+                title = cleanTitle,
+                author = cleanAuthor,
+                series = cleanSeries,
+                category = resolvedCategory,
+                synopsis = cleanSynopsis,
+                rating = clampedRating,
+                coverPath = resolvedCover
+            )
         }
+    }
+
+    private suspend fun saveCustomCoverFromUri(uri: Uri, bookId: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
+            val outFile = File(coversDir, "${bookId}_custom.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val bmp = android.graphics.BitmapFactory.decodeStream(input) ?: return@runCatching null
+                val maxW = 600
+                val scaled = if (bmp.width > maxW) {
+                    val h = (bmp.height * (maxW.toFloat() / bmp.width)).toInt().coerceAtLeast(1)
+                    android.graphics.Bitmap.createScaledBitmap(bmp, maxW, h, true).also {
+                        if (it !== bmp) bmp.recycle()
+                    }
+                } else bmp
+                outFile.outputStream().use { out ->
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                }
+                scaled.recycle()
+                outFile.absolutePath
+            }
+        }.getOrNull()
+    }
+
+    fun toggleBookPrivate(bookId: String, isPrivate: Boolean) {
+        viewModelScope.launch {
+            bookDao.updatePrivate(bookId, isPrivate)
+        }
+    }
+
+    fun setCollectionPrivate(collectionKey: String, isPrivate: Boolean) {
+        viewModelScope.launch {
+            bookDao.updateCollectionPrivate(collectionKey, selectedCategory.value, isPrivate)
+        }
+    }
+
+    fun unlockPrivateVault() {
+        _privateUnlocked.value = true
+    }
+
+    fun lockPrivateVault() {
+        _privateUnlocked.value = false
+    }
+
+    fun setPrivatePin(pin: String) {
+        val clean = pin.trim()
+        if (clean.length < 4) return
+        viewModelScope.launch {
+            homePreferencesRepository.updatePrivatePinHash(hashPin(clean))
+            _privateUnlocked.value = true
+        }
+    }
+
+    fun clearPrivatePin() {
+        viewModelScope.launch {
+            homePreferencesRepository.updatePrivatePinHash(null)
+        }
+    }
+
+    suspend fun verifyPrivatePin(pin: String): Boolean {
+        val stored = homePreferencesRepository.settings.first().privatePinHash ?: return false
+        return stored == hashPin(pin.trim())
+    }
+
+    private fun hashPin(pin: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest("luna_vault:$pin".toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     fun markFinished(bookId: String) {
@@ -702,6 +829,8 @@ private fun BookEntity.toDomain(): BookItem = BookItem(
     coverPath = coverPath,
     folderName = folderName,
     series = series,
+    synopsis = synopsis,
+    isPrivate = isPrivate,
     rating = rating,
     tags = tags.split(',').map { it.trim() }.filter { it.isNotBlank() },
     progressPercent = progressPercent,

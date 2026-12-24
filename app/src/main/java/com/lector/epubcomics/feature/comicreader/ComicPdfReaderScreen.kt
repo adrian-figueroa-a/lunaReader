@@ -18,6 +18,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +35,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -43,6 +47,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,7 +56,11 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,7 +96,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -129,6 +144,9 @@ fun ComicPdfReaderScreen(
     val progressDisplayMode by viewModel.progressDisplayMode.collectAsStateWithLifecycle()
     val doublePageLandscape by viewModel.doublePageLandscape.collectAsStateWithLifecycle()
     val autoCrop by viewModel.autoCrop.collectAsStateWithLifecycle()
+    val invertColors by viewModel.invertColors.collectAsStateWithLifecycle()
+    val contrast by viewModel.contrast.collectAsStateWithLifecycle()
+    val brightness by viewModel.brightness.collectAsStateWithLifecycle()
     val mangaReminderSeen by viewModel.mangaReminderSeen.collectAsStateWithLifecycle()
     val eInkMode by viewModel.eInkMode.collectAsStateWithLifecycle()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -140,6 +158,14 @@ fun ComicPdfReaderScreen(
     var showModeSheet by remember { mutableStateOf(false) }
     var showMangaReminder by remember { mutableStateOf(false) }
     var mangaReminderShown by remember { mutableStateOf(false) }
+    var autoScrollActive by remember { mutableStateOf(false) }
+    var loupeActive by remember { mutableStateOf(false) }
+    var loupeCenter by remember { mutableStateOf(Offset.Zero) }
+    var loupePageFile by remember { mutableStateOf<File?>(null) }
+
+    val imageColorFilter = remember(invertColors, contrast, brightness) {
+        buildComicColorFilter(invertColors, contrast, brightness)
+    }
 
     LaunchedEffect(uiState, mangaReminderSeen) {
         when (val state = uiState) {
@@ -349,6 +375,27 @@ fun ComicPdfReaderScreen(
                         label = "comicMinimizeCorner"
                     )
 
+                    // Auto-scroll continuo en modo vertical (Webtoon/Manga)
+                    LaunchedEffect(autoScrollActive, state.readingMode, scrollSpeed) {
+                        if (!autoScrollActive || state.readingMode != ComicReadingMode.VERTICAL) {
+                            autoScrollActive = false
+                            return@LaunchedEffect
+                        }
+                        val pxPerTick = when (scrollSpeed) {
+                            ComicScrollSpeed.SLOW -> 2.2f
+                            ComicScrollSpeed.NORMAL -> 4.2f
+                            ComicScrollSpeed.FAST -> 7.2f
+                        }
+                        while (autoScrollActive) {
+                            val consumed = listState.scrollBy(pxPerTick)
+                            if (consumed < 0.5f && !listState.canScrollForward) {
+                                autoScrollActive = false
+                                break
+                            }
+                            delay(16L)
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -409,7 +456,21 @@ fun ComicPdfReaderScreen(
                                     PageImageContent(
                                         pageFile = displayFile,
                                         pageNumber = index + 1,
-                                        onTapAt = ::handlePageTap
+                                        colorFilter = imageColorFilter,
+                                        onTapAt = { offset, width ->
+                                            if (autoScrollActive) {
+                                                autoScrollActive = false
+                                            } else {
+                                                handlePageTap(offset, width)
+                                            }
+                                        },
+                                        onLongPressAt = { offset ->
+                                            if (displayFile != null) {
+                                                loupePageFile = displayFile
+                                                loupeCenter = offset
+                                                loupeActive = true
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -451,7 +512,15 @@ fun ComicPdfReaderScreen(
                                         PageImageContent(
                                             pageFile = displayFile,
                                             pageNumber = pageIdx + 1,
-                                            onTapAt = ::handlePageTap
+                                            colorFilter = imageColorFilter,
+                                            onTapAt = ::handlePageTap,
+                                            onLongPressAt = { offset ->
+                                                if (displayFile != null) {
+                                                    loupePageFile = displayFile
+                                                    loupeCenter = offset
+                                                    loupeActive = true
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -470,6 +539,47 @@ fun ComicPdfReaderScreen(
                         )
                     }
                     }
+                    }
+
+                    // Lupa flotante arrastrable para leer globos de texto pequeños
+                    if (loupeActive && loupePageFile != null) {
+                        ComicLoupeOverlay(
+                            pageFile = loupePageFile!!,
+                            initialOffset = loupeCenter,
+                            colorFilter = imageColorFilter,
+                            onDismiss = { loupeActive = false }
+                        )
+                    }
+
+                    // Píldora flotante para pausar auto-scroll cuando está activo
+                    if (autoScrollActive && !showBars) {
+                        Surface(
+                            onClick = { autoScrollActive = false },
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Pause,
+                                    contentDescription = "Pausar auto-scroll",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "Auto-scroll",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
                     }
 
                     // Botón rápido "Siguiente número" al llegar a la última página
@@ -525,6 +635,34 @@ fun ComicPdfReaderScreen(
                                     }
                                 },
                                 actions = {
+                                    if (state.readingMode == ComicReadingMode.VERTICAL) {
+                                        IconButton(onClick = {
+                                            autoScrollActive = !autoScrollActive
+                                            if (autoScrollActive) showBars = false
+                                        }) {
+                                            Icon(
+                                                imageVector = if (autoScrollActive) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                                contentDescription = if (autoScrollActive) "Pausar auto-scroll" else "Iniciar auto-scroll"
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = {
+                                        val currentFile = resolvePageFile(state, currentPage, renderedPdfPages)
+                                        val displayFile = if (autoCrop && currentFile != null) {
+                                            croppedPages[currentFile.absolutePath] ?: currentFile
+                                        } else currentFile
+                                        if (displayFile != null) {
+                                            loupePageFile = displayFile
+                                            loupeCenter = Offset(300f, 500f)
+                                            loupeActive = true
+                                            showBars = false
+                                        }
+                                    }) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ZoomIn,
+                                            contentDescription = "Lupa rápida"
+                                        )
+                                    }
                                     IconButton(onClick = { showModeSheet = true }) {
                                         Icon(
                                             imageVector = Icons.Outlined.Settings,
@@ -614,6 +752,15 @@ fun ComicPdfReaderScreen(
                                             ProgressDisplayMode.PERCENTAGE -> "$pct% leído"
                                             ProgressDisplayMode.PAGE_NUMBER -> "Pág. $shownPage / ${state.totalPages}"
                                             ProgressDisplayMode.REMAINING_PAGES -> "Faltan $remaining págs."
+                                            ProgressDisplayMode.REMAINING_TIME -> {
+                                                if (remaining <= 0) {
+                                                    "Terminado"
+                                                } else {
+                                                    val mins = (remaining * 0.45f).roundToInt().coerceAtLeast(1)
+                                                    if (mins >= 60) "~${mins / 60} h ${mins % 60} min restantes"
+                                                    else "~$mins min restantes"
+                                                }
+                                            }
                                         }
                                     }
                                     Text(
@@ -634,6 +781,7 @@ fun ComicPdfReaderScreen(
                         var modeExpanded by remember { mutableStateOf(false) }
                         var speedExpanded by remember { mutableStateOf(false) }
                         var progressExpanded by remember { mutableStateOf(false) }
+                        var filtersExpanded by remember { mutableStateOf(false) }
                         Dialog(onDismissRequest = { showModeSheet = false }) {
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
@@ -770,6 +918,105 @@ fun ComicPdfReaderScreen(
                                             onCheckedChange = viewModel::setKeepScreenOn
                                         )
                                     }
+                                    HorizontalDivider()
+                                    val hasActiveFilters = invertColors || contrast != 1.0f || brightness != 0f
+                                    val filterSummary = buildList {
+                                        if (invertColors) add("Noche")
+                                        if (contrast != 1.0f) add("Contraste ${(contrast * 100f).roundToInt()}%")
+                                        if (brightness != 0f) add("Brillo ${(brightness * 100f).roundToInt()}%")
+                                    }.joinToString(" · ").ifEmpty { "Normal" }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { filtersExpanded = !filtersExpanded }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Filtros de imagen",
+                                                    style = MaterialTheme.typography.bodyLarge
+                                                )
+                                                Text(
+                                                    text = filterSummary,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = if (filtersExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (filtersExpanded) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Modo noche / Invertir (Manga)",
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                                Switch(
+                                                    checked = invertColors,
+                                                    onCheckedChange = viewModel::setInvertColors
+                                                )
+                                            }
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    text = "Contraste (${(contrast * 100f).roundToInt()}%)",
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
+                                                SmoothSlider(
+                                                    value = contrast,
+                                                    onValueChange = viewModel::setContrast,
+                                                    valueRange = 0.6f..1.8f,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    text = "Brillo de imagen (${(brightness * 100f).roundToInt()}%)",
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
+                                                SmoothSlider(
+                                                    value = brightness,
+                                                    onValueChange = viewModel::setBrightness,
+                                                    valueRange = -0.4f..0.4f,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                            if (hasActiveFilters) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End
+                                                ) {
+                                                    TextButton(onClick = viewModel::resetImageFilters) {
+                                                        Text("Restablecer filtros")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -866,7 +1113,121 @@ private fun resolvePageFile(
     return when (state.format) {
         BookFormat.PDF -> renderedPdfPages[index]
         BookFormat.CBR, BookFormat.CBZ -> state.archivePages.getOrNull(index)
-        BookFormat.EPUB -> null
+        BookFormat.EPUB, BookFormat.TXT, BookFormat.FB2, BookFormat.HTML -> null
+    }
+}
+
+private fun buildComicColorFilter(
+    invert: Boolean,
+    contrast: Float,
+    brightness: Float
+): ColorFilter? {
+    if (!invert && contrast == 1.0f && brightness == 0f) return null
+    val c = contrast.coerceIn(0.6f, 1.8f)
+    val b = brightness.coerceIn(-0.4f, 0.4f) * 255f
+    val translate = (1f - c) * 128f + b
+    val matrix = if (invert) {
+        // Invierte colores con negro suave (242) para no encandilar leyendo manga de noche
+        floatArrayOf(
+            -c, 0f, 0f, 0f, 242f - translate,
+            0f, -c, 0f, 0f, 242f - translate,
+            0f, 0f, -c, 0f, 242f - translate,
+            0f, 0f, 0f, 1f, 0f
+        )
+    } else {
+        floatArrayOf(
+            c, 0f, 0f, 0f, translate,
+            0f, c, 0f, 0f, translate,
+            0f, 0f, c, 0f, translate,
+            0f, 0f, 0f, 1f, 0f
+        )
+    }
+    return ColorFilter.colorMatrix(ColorMatrix(matrix))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ComicLoupeOverlay(
+    pageFile: File,
+    initialOffset: Offset,
+    colorFilter: ColorFilter?,
+    onDismiss: () -> Unit
+) {
+    var containerWidth by remember { mutableIntStateOf(1) }
+    var containerHeight by remember { mutableIntStateOf(1) }
+    var focusOffset by remember(initialOffset) { mutableStateOf(initialOffset) }
+    val zoom = 2.4f
+    val loupeSizeDp = 180.dp
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged {
+                containerWidth = it.width.coerceAtLeast(1)
+                containerHeight = it.height.coerceAtLeast(1)
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    focusOffset = Offset(
+                        x = (focusOffset.x + dragAmount.x).coerceIn(0f, containerWidth.toFloat()),
+                        y = (focusOffset.y + dragAmount.y).coerceIn(0f, containerHeight.toFloat())
+                    )
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+    ) {
+        val loupePx = with(androidx.compose.ui.platform.LocalDensity.current) { loupeSizeDp.toPx() }
+        val leftPx = (focusOffset.x - loupePx / 2f).coerceIn(16f, (containerWidth - loupePx - 16f).coerceAtLeast(16f))
+        val topPx = (focusOffset.y - loupePx - 48f).let { above ->
+            if (above < 48f) (focusOffset.y + 48f).coerceAtMost((containerHeight - loupePx - 16f).coerceAtLeast(16f))
+            else above
+        }
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                .size(loupeSizeDp)
+                .clip(CircleShape)
+                .background(Color.Black)
+                .border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+        ) {
+            AsyncImage(
+                model = pageFile,
+                contentDescription = "Lupa",
+                contentScale = ContentScale.Fit,
+                colorFilter = colorFilter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoom
+                        scaleY = zoom
+                        val normX = (focusOffset.x / containerWidth.toFloat()) - 0.5f
+                        val normY = (focusOffset.y / containerHeight.toFloat()) - 0.5f
+                        translationX = -normX * size.width * zoom
+                        translationY = -normY * size.height * zoom
+                    }
+            )
+        }
+        Surface(
+            onClick = onDismiss,
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Black.copy(alpha = 0.78f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = "Arrastra para mover la lupa · Toca para cerrar",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
     }
 }
 
@@ -874,7 +1235,9 @@ private fun resolvePageFile(
 private fun PageImageContent(
     pageFile: File?,
     pageNumber: Int,
-    onTapAt: (Offset, Int) -> Unit
+    colorFilter: ColorFilter? = null,
+    onTapAt: (Offset, Int) -> Unit,
+    onLongPressAt: (Offset) -> Unit = {}
 ) {
     var widthPx by remember { mutableIntStateOf(0) }
     if (pageFile != null && pageFile.exists()) {
@@ -882,7 +1245,9 @@ private fun PageImageContent(
             model = pageFile,
             contentDescription = "Página $pageNumber",
             contentScale = ContentScale.Fit,
+            colorFilter = colorFilter,
             onClick = { offset -> onTapAt(offset, widthPx) },
+            onLongClick = { offset -> onLongPressAt(offset) },
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { widthPx = it.width }

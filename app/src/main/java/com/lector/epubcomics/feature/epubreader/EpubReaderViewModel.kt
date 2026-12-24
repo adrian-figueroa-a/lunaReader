@@ -12,6 +12,8 @@ import com.lector.epubcomics.core.database.BookmarkDao
 import com.lector.epubcomics.core.database.BookmarkEntity
 import com.lector.epubcomics.core.database.HighlightDao
 import com.lector.epubcomics.core.database.HighlightEntity
+import com.lector.epubcomics.core.files.TextToEpubConverter
+import com.lector.epubcomics.core.model.BookFormat
 import com.lector.epubcomics.core.reader.epub.EpubPreferencesRepository
 import com.lector.epubcomics.core.reader.epub.EpubTtsManager
 import com.lector.epubcomics.core.reader.epub.OrientationLock
@@ -160,9 +162,21 @@ class EpubReaderViewModel @Inject constructor(
                 return@launch
             }
 
-            val url = book.uri.toUri().toUrl() as? AbsoluteUrl
+            val url: AbsoluteUrl? = if (book.format == BookFormat.EPUB) {
+                book.uri.toUri().toUrl() as? AbsoluteUrl
+            } else {
+                val converted = TextToEpubConverter.getOrCreateEpub(
+                    context = context,
+                    uri = book.uri.toUri(),
+                    bookId = book.id,
+                    format = book.format,
+                    title = book.title,
+                    author = book.author
+                )
+                converted?.toUri()?.toUrl() as? AbsoluteUrl
+            }
             if (url == null) {
-                _uiState.value = EpubReaderUiState.Error("URI de archivo inválida.")
+                _uiState.value = EpubReaderUiState.Error("No se pudo preparar el archivo para lectura.")
                 return@launch
             }
 

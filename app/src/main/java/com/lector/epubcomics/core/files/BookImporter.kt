@@ -57,6 +57,7 @@ class BookImporter @Inject constructor(
                     BookFormat.EPUB -> extractEpubMetadata(uri, bookId).coverPath
                     BookFormat.PDF -> pdfPageRenderer.extractCover(uri, bookId)
                     BookFormat.CBR, BookFormat.CBZ -> comicArchiveExtractor.extractMetadataAndCover(uri, bookId).coverPath
+                    BookFormat.TXT, BookFormat.FB2, BookFormat.HTML -> null
                 }
                 if (!recoveredCover.isNullOrBlank()) {
                     bookDao.updateCoverPath(bookId, recoveredCover)
@@ -94,6 +95,14 @@ class BookImporter @Inject constructor(
                 }
                 Triple(resolvedTitle, meta.writer, meta.coverPath)
             }
+            BookFormat.TXT, BookFormat.FB2, BookFormat.HTML -> {
+                val meta = TextToEpubConverter.extractMetadata(context, uri, format)
+                Triple(
+                    meta.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+                    meta.author?.takeIf { it.isNotBlank() },
+                    null
+                )
+            }
         }
 
         val entity = BookEntity(
@@ -124,7 +133,7 @@ class BookImporter @Inject constructor(
             hintText.contains("tomo") ||
             hintText.contains("tankobon")
         return when (format) {
-            BookFormat.EPUB -> ContentCategory.BOOK
+            BookFormat.EPUB, BookFormat.TXT, BookFormat.FB2, BookFormat.HTML -> ContentCategory.BOOK
             BookFormat.PDF -> if (isMangaHint) ContentCategory.MANGA else ContentCategory.BOOK
             BookFormat.CBR, BookFormat.CBZ -> if (isMangaHint) ContentCategory.MANGA else ContentCategory.COMIC
         }

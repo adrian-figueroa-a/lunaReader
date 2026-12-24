@@ -1,5 +1,8 @@
 package com.lector.epubcomics.feature.library
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,11 +30,16 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -65,7 +73,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.lector.epubcomics.core.files.OnlineMetadataCandidate
+import com.lector.epubcomics.core.model.BookFormat
 import com.lector.epubcomics.core.model.BookItem
+import com.lector.epubcomics.core.model.ContentCategory
 import com.lector.epubcomics.core.ui.i18n.LocalAppStrings
 import com.lector.epubcomics.core.ui.theme.AppColorPalette
 
@@ -81,6 +91,7 @@ fun BookActionsDialog(
     onEditTags: () -> Unit = {},
     onMarkFinished: () -> Unit,
     onMarkUnread: () -> Unit,
+    onTogglePrivate: () -> Unit = {},
     onRefreshCache: () -> Unit = {},
     onDelete: () -> Unit
 ) {
@@ -137,6 +148,11 @@ fun BookActionsDialog(
                     onClick = onMarkUnread
                 )
                 ActionRow(
+                    icon = if (book.isPrivate) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    label = if (book.isPrivate) "Quitar de biblioteca privada" else "Mover a biblioteca privada",
+                    onClick = onTogglePrivate
+                )
+                ActionRow(
                     icon = Icons.Outlined.Refresh,
                     label = "Limpiar caché y recargar",
                     onClick = onRefreshCache
@@ -156,10 +172,12 @@ fun BookActionsDialog(
 @Composable
 fun CollectionActionsDialog(
     collectionName: String,
+    isPrivate: Boolean = false,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
     onMarkAllRead: () -> Unit,
-    onMarkAllUnread: () -> Unit
+    onMarkAllUnread: () -> Unit,
+    onTogglePrivate: () -> Unit = {}
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -206,6 +224,11 @@ fun CollectionActionsDialog(
                     icon = Icons.Outlined.RadioButtonUnchecked,
                     label = "Marcar colección como no leída",
                     onClick = onMarkAllUnread
+                )
+                ActionRow(
+                    icon = if (isPrivate) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    label = if (isPrivate) "Quitar colección de privado" else "Ocultar colección en privado",
+                    onClick = onTogglePrivate
                 )
             }
         }
@@ -355,19 +378,55 @@ fun EditBookMetadataDialog(
     onSearchOnline: (String) -> Unit,
     onClearOnline: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: (title: String, author: String?, rating: Int, coverUrl: String?) -> Unit
+    onSave: (
+        title: String,
+        author: String?,
+        rating: Int,
+        coverUrl: String?,
+        series: String?,
+        category: ContentCategory,
+        synopsis: String?,
+        customCoverUri: Uri?
+    ) -> Unit
 ) {
     var title by remember(book.id) { mutableStateOf(book.title) }
     var author by remember(book.id) { mutableStateOf(book.author.orEmpty()) }
+    var series by remember(book.id) { mutableStateOf(book.series.orEmpty()) }
+    var category by remember(book.id) { mutableStateOf(book.category) }
+    var categoryExpanded by remember { mutableStateOf(false) }
+    var synopsis by remember(book.id) { mutableStateOf(book.synopsis.orEmpty()) }
     var rating by remember(book.id) { mutableIntStateOf(book.rating) }
     var selectedCoverUrl by remember(book.id) { mutableStateOf<String?>(null) }
+    var customCoverUri by remember(book.id) { mutableStateOf<Uri?>(null) }
+
+    val coverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            customCoverUri = uri
+            selectedCoverUrl = null
+        }
+    }
 
     AlertDialog(
         onDismissRequest = {
             onClearOnline()
             onDismiss()
         },
-        title = { Text("Editar metadatos") },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Editar metadatos", modifier = Modifier.weight(1f))
+                IconButton(onClick = {
+                    onClearOnline()
+                    onDismiss()
+                }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -389,6 +448,78 @@ fun EditBookMetadataDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = series,
+                    onValueChange = { series = it },
+                    label = { Text("Serie / Saga") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                // Selector de categoría (Libro / Cómic / Manga)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(text = "Categoría", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { categoryExpanded = true }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = category.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null)
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = categoryExpanded,
+                            onDismissRequest = { categoryExpanded = false }
+                        ) {
+                            ContentCategory.entries.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text(cat.label) },
+                                    trailingIcon = {
+                                        if (category == cat) Icon(Icons.Outlined.Check, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        category = cat
+                                        categoryExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = synopsis,
+                    onValueChange = { synopsis = it },
+                    label = { Text("Sinopsis") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Portada personalizada desde galería
+                OutlinedButton(
+                    onClick = { coverPicker.launch("image/*") },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (customCoverUri != null) "Portada nueva seleccionada ✓" else "Elegir portada de galería")
+                }
 
                 // Sistema de calificación con estrellas (1 a 5)
                 Column {
@@ -482,7 +613,7 @@ fun EditBookMetadataDialog(
             TextButton(
                 onClick = {
                     onClearOnline()
-                    onSave(title, author, rating, selectedCoverUrl)
+                    onSave(title, author, rating, selectedCoverUrl, series, category, synopsis, customCoverUri)
                 },
                 enabled = title.isNotBlank()
             ) {
@@ -973,4 +1104,281 @@ private fun SettingsDropdownSelector(
             }
         }
     }
+}
+
+/**
+ * Búsqueda global unificada: busca al mismo tiempo en todos los libros/cómics/manga
+ * (título, autor, serie, etiquetas, carpeta y sinopsis) y dentro de subrayados y notas.
+ */
+@Composable
+fun GlobalSearchDialog(
+    books: List<BookItem>,
+    highlights: List<HighlightSearchHit>,
+    onOpenBook: (String, BookFormat) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+
+    val matchedBooks = remember(books, q) {
+        if (q.isEmpty()) emptyList()
+        else books.filter { b ->
+            b.title.lowercase().contains(q) ||
+                (b.author?.lowercase()?.contains(q) == true) ||
+                (b.series?.lowercase()?.contains(q) == true) ||
+                (b.folderName?.lowercase()?.contains(q) == true) ||
+                (b.synopsis?.lowercase()?.contains(q) == true) ||
+                b.tags.any { it.lowercase().contains(q) }
+        }.take(25)
+    }
+
+    val matchedHighlights = remember(highlights, q) {
+        if (q.isEmpty()) emptyList()
+        else highlights.filter { h ->
+            h.selectedText.lowercase().contains(q) ||
+                (h.note?.lowercase()?.contains(q) == true) ||
+                h.bookTitle.lowercase().contains(q)
+        }.take(25)
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Búsqueda global",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                    }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Título, autor, etiqueta o texto en notas...") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Limpiar")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (q.isEmpty()) {
+                    Text(
+                        text = "Busca en toda tu biblioteca (libros, cómics, manga, carpetas, etiquetas y notas subrayadas).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else if (matchedBooks.isEmpty() && matchedHighlights.isEmpty()) {
+                    Text(
+                        text = "Sin resultados para \"$query\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (matchedBooks.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "Biblioteca (${matchedBooks.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            items(matchedBooks, key = { "book_${it.id}" }) { book ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onDismiss()
+                                            onOpenBook(book.id, book.format)
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                        Text(
+                                            text = book.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sub = listOfNotNull(
+                                            book.category.label,
+                                            book.author?.takeIf { it.isNotBlank() },
+                                            book.folderName?.substringAfterLast('/')
+                                        ).joinToString(" · ")
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (matchedHighlights.isNotEmpty()) {
+                            item {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Notas y subrayados (${matchedHighlights.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            items(matchedHighlights, key = { "hl_${it.highlightId}" }) { hit ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onDismiss()
+                                            onOpenBook(hit.bookId, hit.bookFormat)
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.FormatQuote,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "\"${hit.selectedText}\"",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (!hit.note.isNullOrBlank()) {
+                                                Text(
+                                                    text = "Nota: ${hit.note}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Text(
+                                                text = hit.bookTitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Diálogo para crear o ingresar el PIN de la biblioteca privada (alternativa/respaldo
+ * al desbloqueo biométrico o PIN del sistema).
+ */
+@Composable
+fun PrivateVaultPinDialog(
+    isSettingNewPin: Boolean,
+    errorText: String?,
+    onDismiss: () -> Unit,
+    onSubmitPin: (String) -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isSettingNewPin) "Crear PIN privado" else "Desbloquear biblioteca privada",
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (isSettingNewPin) {
+                        "Ingresa un PIN de al menos 4 dígitos para proteger tus libros y colecciones privadas."
+                    } else {
+                        "Ingresa tu PIN para mostrar los elementos privados en esta sesión."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { value -> pin = value.filter { it.isDigit() }.take(8) },
+                    label = { Text("PIN (mín. 4 dígitos)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSubmitPin(pin) },
+                enabled = pin.length >= 4
+            ) {
+                Text(if (isSettingNewPin) "Guardar PIN" else "Desbloquear")
+            }
+        }
+    )
 }

@@ -172,7 +172,10 @@ fun EpubReaderScreen(
     var showSearchSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var pendingHighlight by remember { mutableStateOf<Pair<Locator, String>?>(null) }
+    var lookupText by remember { mutableStateOf<String?>(null) }
     var zoomedImageFile by remember { mutableStateOf<File?>(null) }
+    var sessionStartPage by remember { mutableIntStateOf(-1) }
+    val sessionStartMs = remember { System.currentTimeMillis() }
     var navigatorRef by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
 
     val latestSettings by rememberUpdatedState(settings)
@@ -493,10 +496,7 @@ fun EpubReaderScreen(
                             val selection = nav.currentSelection()
                             val text = selection?.locator?.text?.highlight?.trim().orEmpty()
                             if (text.isNotBlank()) {
-                                val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
-                                    putExtra(SearchManager.QUERY, "definir $text")
-                                }
-                                runCatching { context.startActivity(intent) }
+                                lookupText = text
                             }
                             nav.clearSelection()
                             mode?.finish()
@@ -842,10 +842,37 @@ fun EpubReaderScreen(
                                     }
 
                                     val displayPage = if (isDraggingSlider) sliderPos.roundToInt() else currentLocator?.locations?.position
+                                    if (sessionStartPage < 0 && displayPage != null) {
+                                        sessionStartPage = displayPage
+                                    }
                                     val pct = if (isDraggingSlider && state.totalPages > 0) {
                                         ((sliderPos / state.totalPages.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
                                     } else {
                                         ((currentLocator?.locations?.totalProgression ?: 0.0) * 100).roundToInt()
+                                    }
+                                    val remainingPages = if (displayPage != null && state.totalPages > 0) {
+                                        (state.totalPages - displayPage).coerceAtLeast(0)
+                                    } else 0
+                                    val etaLabel = remember(remainingPages, displayPage, sessionStartPage) {
+                                        if (remainingPages <= 0) {
+                                            null
+                                        } else {
+                                            val pagesRead = if (displayPage != null && sessionStartPage > 0) {
+                                                (displayPage - sessionStartPage).coerceAtLeast(0)
+                                            } else 0
+                                            val elapsedMin = ((System.currentTimeMillis() - sessionStartMs) / 60_000f)
+                                            val minsPerPage = if (pagesRead >= 3 && elapsedMin >= 1f) {
+                                                ((elapsedMin / pagesRead) * 0.6f + 0.9f * 0.4f).coerceIn(0.35f, 3.0f)
+                                            } else {
+                                                0.9f
+                                            }
+                                            val totalMins = (remainingPages * minsPerPage).roundToInt().coerceAtLeast(1)
+                                            if (totalMins >= 60) {
+                                                "~${totalMins / 60} h ${totalMins % 60} min"
+                                            } else {
+                                                "~$totalMins min"
+                                            }
+                                        }
                                     }
                                     val pageLabel = if (isDraggingSlider && displayPage != null && state.totalPages > 0) {
                                         "Pág. $displayPage / ${state.totalPages} · $pct%"
@@ -861,10 +888,16 @@ fun EpubReaderScreen(
                                             }
                                             ProgressDisplayMode.REMAINING_PAGES -> {
                                                 if (displayPage != null && state.totalPages > 0) {
-                                                    val remainingBook = (state.totalPages - displayPage).coerceAtLeast(0)
-                                                    "Faltan $remainingBook págs."
+                                                    "Faltan $remainingPages págs."
                                                 } else {
                                                     "$pct%"
+                                                }
+                                            }
+                                            ProgressDisplayMode.REMAINING_TIME -> {
+                                                if (etaLabel != null) {
+                                                    "$etaLabel restantes"
+                                                } else {
+                                                    "Terminado"
                                                 }
                                             }
                                         }
@@ -994,6 +1027,19 @@ fun EpubReaderScreen(
                                 viewModel.saveHighlight(locator, text, note, colorArgb)
                                 pendingHighlight = null
                             }
+                        )
+                    }
+
+                    lookupText?.let { selected ->
+                        QuickDictionaryTranslateDialog(
+                            selectedText = selected,
+                            onOpenWebFallback = { query ->
+                                val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                                    putExtra(SearchManager.QUERY, query)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            },
+                            onDismiss = { lookupText = null }
                         )
                     }
 

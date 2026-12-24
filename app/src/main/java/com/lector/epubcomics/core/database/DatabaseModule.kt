@@ -21,7 +21,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             "lector_epub_comics.db"
         )
-            .addMigrations(AppDatabase.MIGRATION_5_6)
+            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -36,4 +36,7 @@ object DatabaseModule {
 
     @Provides
     fun provideHighlightDao(db: AppDatabase): HighlightDao = db.highlightDao()
+
+    @Provides
+    fun provideDailyReadingDao(db: AppDatabase): DailyReadingDao = db.dailyReadingDao()
 }

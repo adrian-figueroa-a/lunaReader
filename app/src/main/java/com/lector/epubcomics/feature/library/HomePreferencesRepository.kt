@@ -5,9 +5,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lector.epubcomics.core.database.DailyReadingDao
 import com.lector.epubcomics.core.model.ContentCategory
 import com.lector.epubcomics.core.reader.epub.ProgressDisplayMode
 import com.lector.epubcomics.core.ui.theme.AppColorPalette
@@ -82,6 +84,9 @@ data class HomeSettings(
     val comicProgressDisplayMode: ProgressDisplayMode = ProgressDisplayMode.PERCENTAGE,
     val comicDoublePageLandscape: Boolean = false,
     val comicAutoCrop: Boolean = false,
+    val comicInvertColors: Boolean = false,
+    val comicContrast: Float = 1.0f,
+    val comicBrightness: Float = 0f,
     val mangaReminderSeen: Boolean = false,
     val eInkMode: Boolean = false,
     val dailyGoalMinutes: Int = 20,
@@ -89,7 +94,8 @@ data class HomeSettings(
     val lastReadingDayKey: String = "",
     val todayReadingMinutes: Int = 0,
     val customFontPath: String? = null,
-    val customFontName: String? = null
+    val customFontName: String? = null,
+    val privatePinHash: String? = null
 ) {
     fun viewModeFor(category: ContentCategory): BibliotecaViewMode = when (category) {
         ContentCategory.BOOK -> bookViewMode
@@ -112,7 +118,8 @@ data class HomeSettings(
 
 @Singleton
 class HomePreferencesRepository @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val dailyReadingDao: DailyReadingDao
 ) {
     private object Keys {
         val READING_LIMIT = intPreferencesKey("reading_limit")
@@ -140,6 +147,9 @@ class HomePreferencesRepository @Inject constructor(
         val COMIC_PROGRESS_DISPLAY = stringPreferencesKey("comic_progress_display")
         val COMIC_DOUBLE_PAGE = booleanPreferencesKey("comic_double_page")
         val COMIC_AUTO_CROP = booleanPreferencesKey("comic_auto_crop")
+        val COMIC_INVERT_COLORS = booleanPreferencesKey("comic_invert_colors")
+        val COMIC_CONTRAST = floatPreferencesKey("comic_contrast")
+        val COMIC_BRIGHTNESS = floatPreferencesKey("comic_brightness")
         val MANGA_REMINDER_SEEN = booleanPreferencesKey("manga_reminder_seen")
         val E_INK_MODE = booleanPreferencesKey("e_ink_mode")
         val DAILY_GOAL_MINUTES = intPreferencesKey("daily_goal_minutes")
@@ -148,6 +158,7 @@ class HomePreferencesRepository @Inject constructor(
         val TODAY_READING_MINUTES = intPreferencesKey("today_reading_minutes")
         val CUSTOM_FONT_PATH = stringPreferencesKey("custom_font_path")
         val CUSTOM_FONT_NAME = stringPreferencesKey("custom_font_name")
+        val PRIVATE_PIN_HASH = stringPreferencesKey("private_pin_hash")
     }
 
     val settings: Flow<HomeSettings> = context.homeDataStore.data.map { prefs ->
@@ -198,6 +209,9 @@ class HomePreferencesRepository @Inject constructor(
         } ?: ProgressDisplayMode.PERCENTAGE
         val comicDoublePage = prefs[Keys.COMIC_DOUBLE_PAGE] ?: false
         val comicAutoCrop = prefs[Keys.COMIC_AUTO_CROP] ?: false
+        val comicInvertColors = prefs[Keys.COMIC_INVERT_COLORS] ?: false
+        val comicContrast = (prefs[Keys.COMIC_CONTRAST] ?: 1.0f).coerceIn(0.6f, 1.8f)
+        val comicBrightness = (prefs[Keys.COMIC_BRIGHTNESS] ?: 0f).coerceIn(-0.4f, 0.4f)
         val mangaReminderSeen = prefs[Keys.MANGA_REMINDER_SEEN] ?: false
         val eInkMode = prefs[Keys.E_INK_MODE] ?: false
         val dailyGoalMinutes = prefs[Keys.DAILY_GOAL_MINUTES] ?: 20
@@ -212,6 +226,7 @@ class HomePreferencesRepository @Inject constructor(
         val todayMinutes = if (lastDayKey == todayKey) (prefs[Keys.TODAY_READING_MINUTES] ?: 0) else 0
         val customFontPath = prefs[Keys.CUSTOM_FONT_PATH]
         val customFontName = prefs[Keys.CUSTOM_FONT_NAME]
+        val privatePinHash = prefs[Keys.PRIVATE_PIN_HASH]
 
         HomeSettings(
             readingLimit = limit,
@@ -238,6 +253,9 @@ class HomePreferencesRepository @Inject constructor(
             comicProgressDisplayMode = comicProgressDisplay,
             comicDoublePageLandscape = comicDoublePage,
             comicAutoCrop = comicAutoCrop,
+            comicInvertColors = comicInvertColors,
+            comicContrast = comicContrast,
+            comicBrightness = comicBrightness,
             mangaReminderSeen = mangaReminderSeen,
             eInkMode = eInkMode,
             dailyGoalMinutes = dailyGoalMinutes,
@@ -245,7 +263,8 @@ class HomePreferencesRepository @Inject constructor(
             lastReadingDayKey = lastDayKey,
             todayReadingMinutes = todayMinutes,
             customFontPath = customFontPath,
-            customFontName = customFontName
+            customFontName = customFontName,
+            privatePinHash = privatePinHash
         )
     }
 
@@ -336,6 +355,25 @@ class HomePreferencesRepository @Inject constructor(
         context.homeDataStore.edit { it[Keys.COMIC_AUTO_CROP] = enabled }
     }
 
+    suspend fun updateComicInvertColors(enabled: Boolean) {
+        context.homeDataStore.edit { it[Keys.COMIC_INVERT_COLORS] = enabled }
+    }
+
+    suspend fun updateComicContrast(contrast: Float) {
+        context.homeDataStore.edit { it[Keys.COMIC_CONTRAST] = contrast.coerceIn(0.6f, 1.8f) }
+    }
+
+    suspend fun updateComicBrightness(brightness: Float) {
+        context.homeDataStore.edit { it[Keys.COMIC_BRIGHTNESS] = brightness.coerceIn(-0.4f, 0.4f) }
+    }
+
+    suspend fun updatePrivatePinHash(hash: String?) {
+        context.homeDataStore.edit { prefs ->
+            if (hash.isNullOrBlank()) prefs.remove(Keys.PRIVATE_PIN_HASH)
+            else prefs[Keys.PRIVATE_PIN_HASH] = hash
+        }
+    }
+
     suspend fun updateMangaReminderSeen(seen: Boolean) {
         context.homeDataStore.edit { it[Keys.MANGA_REMINDER_SEEN] = seen }
     }
@@ -366,6 +404,7 @@ class HomePreferencesRepository @Inject constructor(
             prefs[Keys.READING_STREAK_DAYS] = newStreak
             prefs[Keys.TODAY_READING_MINUTES] = prevToday + addedMinutes
         }
+        runCatching { dailyReadingDao.addMinutes(todayKey, addedMinutes) }
     }
 
     suspend fun updateCustomFont(path: String?, name: String?) {

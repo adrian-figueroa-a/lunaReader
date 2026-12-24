@@ -268,7 +268,8 @@ private fun LectorAppShell(
 
     val openBook: (String, BookFormat) -> Unit = { bookId, format ->
         when (format) {
-            BookFormat.EPUB -> navController.navigate(AppRoute.EpubReader(bookId))
+            BookFormat.EPUB, BookFormat.TXT, BookFormat.FB2, BookFormat.HTML ->
+                navController.navigate(AppRoute.EpubReader(bookId))
             BookFormat.PDF, BookFormat.CBR, BookFormat.CBZ ->
                 navController.navigate(AppRoute.ComicPdfReader(bookId))
         }

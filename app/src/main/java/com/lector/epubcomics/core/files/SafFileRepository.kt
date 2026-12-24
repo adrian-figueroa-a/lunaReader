@@ -198,6 +198,9 @@ class SafFileRepository @Inject constructor(
                 lower.endsWith(".cbz") ||
                     mimeType == "application/x-cbz" ||
                     mimeType == "application/vnd.comicbook+zip" -> BookFormat.CBZ
+                lower.endsWith(".txt") || mimeType == "text/plain" -> BookFormat.TXT
+                lower.endsWith(".fb2") || mimeType == "application/x-fictionbook+xml" -> BookFormat.FB2
+                lower.endsWith(".html") || lower.endsWith(".htm") || mimeType == "text/html" -> BookFormat.HTML
                 else -> null
             }
         }

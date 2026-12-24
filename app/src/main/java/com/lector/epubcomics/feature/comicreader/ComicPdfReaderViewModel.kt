@@ -95,6 +95,18 @@ class ComicPdfReaderViewModel @Inject constructor(
         .map { it.comicAutoCrop }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val invertColors: StateFlow<Boolean> = homePreferencesRepository.settings
+        .map { it.comicInvertColors }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val contrast: StateFlow<Float> = homePreferencesRepository.settings
+        .map { it.comicContrast }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1.0f)
+
+    val brightness: StateFlow<Float> = homePreferencesRepository.settings
+        .map { it.comicBrightness }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0f)
+
     val mangaReminderSeen: StateFlow<Boolean> = homePreferencesRepository.settings
         .map { it.mangaReminderSeen }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
@@ -189,8 +201,8 @@ class ComicPdfReaderViewModel @Inject constructor(
                         nextIssueTitle = nextIssue?.title
                     )
                 }
-                BookFormat.EPUB -> {
-                    _uiState.value = ComicPdfUiState.Error("Formato EPUB no corresponde a este lector.")
+                BookFormat.EPUB, BookFormat.TXT, BookFormat.FB2, BookFormat.HTML -> {
+                    _uiState.value = ComicPdfUiState.Error("Este formato se abre con el lector de libros.")
                 }
             }
         }
@@ -274,6 +286,32 @@ class ComicPdfReaderViewModel @Inject constructor(
     fun setAutoCrop(enabled: Boolean) {
         viewModelScope.launch {
             homePreferencesRepository.updateComicAutoCrop(enabled)
+        }
+    }
+
+    fun setInvertColors(enabled: Boolean) {
+        viewModelScope.launch {
+            homePreferencesRepository.updateComicInvertColors(enabled)
+        }
+    }
+
+    fun setContrast(value: Float) {
+        viewModelScope.launch {
+            homePreferencesRepository.updateComicContrast(value)
+        }
+    }
+
+    fun setBrightness(value: Float) {
+        viewModelScope.launch {
+            homePreferencesRepository.updateComicBrightness(value)
+        }
+    }
+
+    fun resetImageFilters() {
+        viewModelScope.launch {
+            homePreferencesRepository.updateComicInvertColors(false)
+            homePreferencesRepository.updateComicContrast(1.0f)
+            homePreferencesRepository.updateComicBrightness(0f)
         }
     }
 

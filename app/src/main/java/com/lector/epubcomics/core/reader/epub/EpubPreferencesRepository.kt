@@ -53,7 +53,8 @@ enum class ReaderTextAlignOption(val label: String, val textAlign: TextAlign?) {
 enum class ProgressDisplayMode(val label: String) {
     PERCENTAGE("Porcentaje (%)"),
     PAGE_NUMBER("Página del libro"),
-    REMAINING_PAGES("Páginas restantes")
+    REMAINING_PAGES("Páginas restantes"),
+    REMAINING_TIME("Tiempo restante")
 }
 
 data class ReaderSettingsState(

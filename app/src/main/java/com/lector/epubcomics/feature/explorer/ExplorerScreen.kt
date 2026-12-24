@@ -512,7 +512,10 @@ private fun FileEntryRow(
                 Icon(
                     imageVector = when {
                         entry.isDirectory -> Icons.Outlined.Folder
-                        entry.format == BookFormat.EPUB -> Icons.AutoMirrored.Outlined.MenuBook
+                        entry.format == BookFormat.EPUB ||
+                            entry.format == BookFormat.TXT ||
+                            entry.format == BookFormat.FB2 ||
+                            entry.format == BookFormat.HTML -> Icons.AutoMirrored.Outlined.MenuBook
                         else -> Icons.Outlined.Book
                     },
                     contentDescription = null,

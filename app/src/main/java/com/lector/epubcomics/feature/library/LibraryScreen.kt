@@ -1,5 +1,8 @@
 package com.lector.epubcomics.feature.library
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,6 +53,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -81,7 +86,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,6 +157,7 @@ fun LibraryScreen(
 
     var showHomeOptions by remember { mutableStateOf(false) }
     var showHomeLayoutDialog by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
     var actionBook by remember { mutableStateOf<BookItem?>(null) }
     var editingBook by remember { mutableStateOf<BookItem?>(null) }
     var taggingBook by remember { mutableStateOf<BookItem?>(null) }
@@ -173,6 +181,12 @@ fun LibraryScreen(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = { Text("lunaReader") },
                 actions = {
+                    IconButton(onClick = { showGlobalSearch = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Búsqueda global"
+                        )
+                    }
                     if (isSmallScreen) {
                         IconButton(onClick = onOpenStats) {
                             Icon(
@@ -468,6 +482,16 @@ fun LibraryScreen(
                 viewModel.markUnread(book.id)
                 actionBook = null
             },
+            onTogglePrivate = {
+                val target = !book.isPrivate
+                viewModel.toggleBookPrivate(book.id, target)
+                Toast.makeText(
+                    context,
+                    if (target) "Movido a biblioteca privada" else "Quitado de biblioteca privada",
+                    Toast.LENGTH_SHORT
+                ).show()
+                actionBook = null
+            },
             onRefreshCache = {
                 viewModel.refreshBookCache(book.id) { msg ->
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -500,10 +524,31 @@ fun LibraryScreen(
             onSearchOnline = viewModel::searchOnlineMetadata,
             onClearOnline = viewModel::clearOnlineResults,
             onDismiss = { editingBook = null },
-            onSave = { newTitle, newAuthor, newRating, coverUrl ->
-                viewModel.updateBookMetadata(book.id, newTitle, newAuthor, newRating, coverUrl)
+            onSave = { newTitle, newAuthor, newRating, coverUrl, newSeries, newCategory, newSynopsis, customCoverUri ->
+                viewModel.updateBookMetadata(
+                    bookId = book.id,
+                    title = newTitle,
+                    author = newAuthor,
+                    rating = newRating,
+                    coverUrl = coverUrl,
+                    series = newSeries,
+                    category = newCategory,
+                    synopsis = newSynopsis,
+                    customCoverUri = customCoverUri
+                )
                 editingBook = null
             }
+        )
+    }
+
+    if (showGlobalSearch) {
+        GlobalSearchDialog(
+            books = uiState.allVisibleBooks,
+            highlights = uiState.allVisibleHighlights,
+            onOpenBook = { bookId, _ ->
+                uiState.allVisibleBooks.firstOrNull { it.id == bookId }?.let(onOpenBook)
+            },
+            onDismiss = { showGlobalSearch = false }
         )
     }
 }
@@ -521,6 +566,7 @@ fun BibliotecaScreen(
     val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var actionBook by remember { mutableStateOf<BookItem?>(null) }
     var editingBook by remember { mutableStateOf<BookItem?>(null) }
@@ -530,6 +576,17 @@ fun BibliotecaScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var activeCollectionKey by remember { mutableStateOf<String?>(null) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinError by remember { mutableStateOf<String?>(null) }
+
+    val deviceAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.unlockPrivateVault()
+            Toast.makeText(context, "Biblioteca privada desbloqueada", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val activeCollection = activeCollectionKey?.let { key ->
         uiState.libraryCollections.firstOrNull { it.key == key }
@@ -585,6 +642,37 @@ fun BibliotecaScreen(
                     }
                 },
                 actions = {
+                    if (uiState.hasPrivateItems || uiState.hasPrivatePin) {
+                        IconButton(
+                            onClick = {
+                                if (uiState.privateUnlocked) {
+                                    viewModel.lockPrivateVault()
+                                    Toast.makeText(context, "Biblioteca privada bloqueada", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                                    @Suppress("DEPRECATION")
+                                    val authIntent = if (!uiState.hasPrivatePin && km?.isDeviceSecure == true) {
+                                        km.createConfirmDeviceCredentialIntent(
+                                            "Biblioteca privada",
+                                            "Verifica tu huella o PIN para mostrar elementos privados"
+                                        )
+                                    } else null
+                                    if (authIntent != null) {
+                                        deviceAuthLauncher.launch(authIntent)
+                                    } else {
+                                        pinError = null
+                                        showPinDialog = true
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.privateUnlocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                contentDescription = if (uiState.privateUnlocked) "Bloquear privados" else "Desbloquear privados",
+                                tint = if (uiState.privateUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                     if (activeCollection != null) {
                         IconButton(onClick = { renamingCollection = activeCollection }) {
                             Icon(
@@ -1004,6 +1092,16 @@ fun BibliotecaScreen(
                 viewModel.markUnread(book.id)
                 actionBook = null
             },
+            onTogglePrivate = {
+                val target = !book.isPrivate
+                viewModel.toggleBookPrivate(book.id, target)
+                Toast.makeText(
+                    context,
+                    if (target) "Movido a biblioteca privada" else "Quitado de biblioteca privada",
+                    Toast.LENGTH_SHORT
+                ).show()
+                actionBook = null
+            },
             onRefreshCache = {
                 viewModel.refreshBookCache(book.id) { msg ->
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -1029,8 +1127,10 @@ fun BibliotecaScreen(
     }
 
     actionCollection?.let { col ->
+        val allPrivate = col.items.isNotEmpty() && col.items.all { it.isPrivate }
         CollectionActionsDialog(
             collectionName = col.name,
+            isPrivate = allPrivate,
             onDismiss = { actionCollection = null },
             onRename = {
                 actionCollection = null
@@ -1042,6 +1142,16 @@ fun BibliotecaScreen(
             },
             onMarkAllUnread = {
                 viewModel.markCollectionUnread(col.key)
+                actionCollection = null
+            },
+            onTogglePrivate = {
+                val target = !allPrivate
+                viewModel.setCollectionPrivate(col.key, target)
+                Toast.makeText(
+                    context,
+                    if (target) "Colección movida a privado" else "Colección visible nuevamente",
+                    Toast.LENGTH_SHORT
+                ).show()
                 actionCollection = null
             }
         )
@@ -1055,9 +1165,44 @@ fun BibliotecaScreen(
             onSearchOnline = viewModel::searchOnlineMetadata,
             onClearOnline = viewModel::clearOnlineResults,
             onDismiss = { editingBook = null },
-            onSave = { newTitle, newAuthor, newRating, coverUrl ->
-                viewModel.updateBookMetadata(book.id, newTitle, newAuthor, newRating, coverUrl)
+            onSave = { newTitle, newAuthor, newRating, coverUrl, newSeries, newCategory, newSynopsis, customCoverUri ->
+                viewModel.updateBookMetadata(
+                    bookId = book.id,
+                    title = newTitle,
+                    author = newAuthor,
+                    rating = newRating,
+                    coverUrl = coverUrl,
+                    series = newSeries,
+                    category = newCategory,
+                    synopsis = newSynopsis,
+                    customCoverUri = customCoverUri
+                )
                 editingBook = null
+            }
+        )
+    }
+
+    if (showPinDialog) {
+        PrivateVaultPinDialog(
+            isSettingNewPin = !uiState.hasPrivatePin,
+            errorText = pinError,
+            onDismiss = { showPinDialog = false },
+            onSubmitPin = { enteredPin ->
+                if (!uiState.hasPrivatePin) {
+                    viewModel.setPrivatePin(enteredPin)
+                    showPinDialog = false
+                    Toast.makeText(context, "PIN privado guardado", Toast.LENGTH_SHORT).show()
+                } else {
+                    scope.launch {
+                        if (viewModel.verifyPrivatePin(enteredPin)) {
+                            viewModel.unlockPrivateVault()
+                            showPinDialog = false
+                            Toast.makeText(context, "Biblioteca privada desbloqueada", Toast.LENGTH_SHORT).show()
+                        } else {
+                            pinError = "PIN incorrecto"
+                        }
+                    }
+                }
             }
         )
     }
@@ -1806,7 +1951,7 @@ private fun BookCoverImage(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (book.format == BookFormat.EPUB) {
+                imageVector = if (book.format in setOf(BookFormat.EPUB, BookFormat.TXT, BookFormat.FB2, BookFormat.HTML)) {
                     Icons.AutoMirrored.Outlined.MenuBook
                 } else {
                     Icons.Outlined.Book
@@ -1824,10 +1969,11 @@ private fun FormatBadge(
     format: BookFormat,
     modifier: Modifier = Modifier
 ) {
+    val isTextBook = format in setOf(BookFormat.EPUB, BookFormat.TXT, BookFormat.FB2, BookFormat.HTML)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),
-        color = if (format == BookFormat.EPUB) {
+        color = if (isTextBook) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.tertiaryContainer
@@ -1837,7 +1983,7 @@ private fun FormatBadge(
             text = format.name,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = if (format == BookFormat.EPUB) {
+            color = if (isTextBook) {
                 MaterialTheme.colorScheme.onPrimaryContainer
             } else {
                 MaterialTheme.colorScheme.onTertiaryContainer

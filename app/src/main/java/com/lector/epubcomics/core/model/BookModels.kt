@@ -4,7 +4,10 @@ enum class BookFormat {
     EPUB,
     PDF,
     CBR,
-    CBZ
+    CBZ,
+    TXT,
+    FB2,
+    HTML
 }
 
 enum class ContentCategory(val label: String) {
@@ -23,6 +26,8 @@ data class BookItem(
     val coverPath: String?,
     val folderName: String? = null,
     val series: String? = null,
+    val synopsis: String? = null,
+    val isPrivate: Boolean = false,
     val rating: Int = 0, // 0..5 estrellas
     val tags: List<String> = emptyList(),
     val progressPercent: Float,

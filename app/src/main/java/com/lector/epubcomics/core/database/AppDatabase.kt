@@ -28,9 +28,10 @@ class Converters {
         AuthorizedFolderEntity::class,
         BookEntity::class,
         BookmarkEntity::class,
-        HighlightEntity::class
+        HighlightEntity::class,
+        DailyReadingEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -39,11 +40,24 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun authorizedFolderDao(): AuthorizedFolderDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun highlightDao(): HighlightDao
+    abstract fun dailyReadingDao(): DailyReadingDao
 
     companion object {
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE books ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN synopsis TEXT")
+                db.execSQL("ALTER TABLE books ADD COLUMN isPrivate INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS daily_reading (" +
+                        "dateKey TEXT NOT NULL PRIMARY KEY, " +
+                        "minutes INTEGER NOT NULL)"
+                )
             }
         }
     }
